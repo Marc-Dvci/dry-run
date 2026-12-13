@@ -225,7 +225,7 @@ class RoomBuilder(private val pieces: List<ScanPiece>, private val planes: List<
 }
 
 /** The part of a triangle between two heights. */
-internal fun clip(shape: List<Vec3>, bottom: Double, top: Double): List<Vec3> {
+fun clip(shape: List<Vec3>, bottom: Double, top: Double): List<Vec3> {
     fun half(points: List<Vec3>, keep: (Vec3) -> Double): List<Vec3> {
         val out = ArrayList<Vec3>(points.size + 1)
         for (i in points.indices) {

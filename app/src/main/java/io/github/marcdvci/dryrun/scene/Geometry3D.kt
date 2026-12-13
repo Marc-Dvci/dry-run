@@ -1,0 +1,161 @@
+package io.github.marcdvci.dryrun.scene
+
+import com.pico.spatial.core.ecs.resource.MeshModel
+import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.math.Vector3
+import io.github.marcdvci.dryrun.core.ConvexPolygon
+import io.github.marcdvci.dryrun.core.Pose
+import io.github.marcdvci.dryrun.core.Reach
+import io.github.marcdvci.dryrun.core.ScanPiece
+import io.github.marcdvci.dryrun.core.Vec2
+import io.github.marcdvci.dryrun.core.Vec3
+import io.github.marcdvci.dryrun.core.clip
+
+/** Collects triangles and turns them into one mesh. Heights are metres over the floor. */
+class MeshSketch {
+    private val positions = ArrayList<Vector3>()
+    private val normals = ArrayList<Vector3>()
+    private val indices = ArrayList<Int>()
+
+    val isEmpty
+        get() = indices.isEmpty()
+
+    private fun corner(p: Vector3, n: Vector3): Int {
+        positions.add(p)
+        normals.add(n)
+        return positions.size - 1
+    }
+
+    fun triangle(a: Vector3, b: Vector3, c: Vector3) {
+        val n = Vector3.cross(b - a, c - a)
+        if (n.length() < 1e-12f) return
+        val unit = n.normalize()
+        indices.add(corner(a, unit))
+        indices.add(corner(b, unit))
+        indices.add(corner(c, unit))
+    }
+
+    /** A flat convex shape that faces up. */
+    fun flat(points: List<Vec2>, height: Double) {
+        val shape = ConvexPolygon.of(points).points
+        for (i in 1 until shape.size - 1) {
+            triangle(shape[0].at(height), shape[i + 1].at(height), shape[i].at(height))
+        }
+    }
+
+    /** A strip of tape from [a] to [b], with the torn zigzag ends of cloth tape. */
+    fun tape(a: Vec2, b: Vec2, width: Double, height: Double) {
+        val length = a.distanceTo(b)
+        if (length < 1e-4) return
+        val along = (b - a).normalized()
+        val side = Vec2(-along.z, along.x) * (width / 2)
+        val teeth = 4
+        val bite = width * 0.12
+        val left = ArrayList<Vec2>()
+        val right = ArrayList<Vec2>()
+        for (i in 0..teeth) {
+            val across = side * (1 - 2.0 * i / teeth)
+            val nick = if (i % 2 == 0) 0.0 else bite
+            left.add(a + across + along * nick)
+            right.add(b + across - along * nick)
+        }
+        for (i in 0 until teeth) {
+            triangle(left[i].at(height), right[i].at(height), right[i + 1].at(height))
+            triangle(left[i].at(height), right[i + 1].at(height), left[i + 1].at(height))
+        }
+    }
+
+    /** Tape round a closed outline. Strips overlap at the corners, as they do when laid by hand. */
+    fun outline(points: List<Vec2>, width: Double, height: Double) {
+        for (i in points.indices) {
+            val a = points[i]
+            val b = points[(i + 1) % points.size]
+            val over = (b - a).normalized() * (width / 2)
+            tape(a - over, b + over, width, height + i % 2 * 0.0004)
+        }
+    }
+
+    /** Short pieces of tape along a route. */
+    fun dashes(route: List<Pose>, width: Double, dash: Double, space: Double, height: Double) {
+        var travelled = 0.0
+        var from: Vec2? = null
+        route.zipWithNext { p, q ->
+            val before = travelled
+            travelled += p.position.distanceTo(q.position)
+            val period = dash + space
+            val on = before % period < dash
+            if (on && from == null) from = p.position
+            val ends = !on || travelled % period >= dash || travelled - before > period
+            if (from != null && ends) {
+                if (from!!.distanceTo(q.position) > width * 0.6) tape(from!!, q.position, width, height)
+                from = null
+            }
+        }
+    }
+
+    /** Two crossed strips: the mark for a spot where the chair does not pass. */
+    fun cross(centre: Vec2, size: Double, width: Double, height: Double) {
+        val d = size / 2
+        tape(centre + Vec2(-d, -d), centre + Vec2(d, d), width, height)
+        tape(centre + Vec2(-d, d), centre + Vec2(d, -d), width, height + 0.0006)
+    }
+
+    fun ring(centre: Vec2, radius: Double, width: Double, height: Double, sides: Int = 40) {
+        for (i in 0 until sides) {
+            val a = Vec2(0.0, -1.0).rotated(2 * Math.PI * i / sides)
+            val b = Vec2(0.0, -1.0).rotated(2 * Math.PI * (i + 1) / sides)
+            val (ai, ao) = centre + a * (radius - width / 2) to centre + a * (radius + width / 2)
+            val (bi, bo) = centre + b * (radius - width / 2) to centre + b * (radius + width / 2)
+            flat(listOf(ai, ao, bo, bi), height)
+        }
+    }
+
+    /** The floor a chair can reach, one quad per run of cells. */
+    fun reach(reach: Reach, state: Byte, height: Double) {
+        val m = reach.map
+        val h = m.cell / 2
+        for (iz in 0 until m.nz) {
+            var ix = 0
+            while (ix < m.nx) {
+                if (reach.cells[iz * m.nx + ix] != state) {
+                    ix++
+                    continue
+                }
+                val first = ix
+                while (ix < m.nx && reach.cells[iz * m.nx + ix] == state) ix++
+                val x0 = m.originX + first * m.cell - h
+                val x1 = m.originX + (ix - 1) * m.cell + h
+                val z = m.originZ + iz * m.cell
+                flat(listOf(Vec2(x0, z - h), Vec2(x1, z - h), Vec2(x1, z + h), Vec2(x0, z + h)), height)
+            }
+        }
+    }
+
+    /** A scanned object as it is, cut off above [ceiling] so one can look into the model. */
+    fun scan(piece: ScanPiece, floor: Double, ceiling: Double) {
+        piece.forEachTriangle { a, b, c ->
+            if (a.y <= floor + ceiling && b.y <= floor + ceiling && c.y <= floor + ceiling) {
+                triangle(a.over(floor), b.over(floor), c.over(floor))
+            } else {
+                val cut = clip(listOf(a, b, c), floor - 1.0, floor + ceiling)
+                for (i in 1 until cut.size - 1) triangle(cut[0].over(floor), cut[i].over(floor), cut[i + 1].over(floor))
+            }
+        }
+    }
+
+    fun build(name: String): MeshResource? {
+        if (isEmpty) return null
+        val model = MeshModel(positions, indices, normals)
+        return MeshResource.createWithMeshModel(model, bounds(), name)
+    }
+
+    private fun bounds() =
+        com.pico.spatial.core.ecs.BoundingBox(
+            Vector3(positions.minOf { it.x }, positions.minOf { it.y } - 0.001f, positions.minOf { it.z }),
+            Vector3(positions.maxOf { it.x }, positions.maxOf { it.y } + 0.001f, positions.maxOf { it.z }),
+        )
+}
+
+internal fun Vec2.at(height: Double) = Vector3(x.toFloat(), height.toFloat(), z.toFloat())
+
+private fun Vec3.over(floor: Double) = Vector3(x.toFloat(), (y - floor).toFloat(), z.toFloat())

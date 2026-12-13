@@ -16,7 +16,9 @@ import androidx.core.content.ContextCompat
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.containers.StageStyle
+import com.pico.spatial.ui.platform.containers.closeWindowContainer
 import com.pico.spatial.ui.platform.containers.openStage
+import io.github.marcdvci.dryrun.HOME
 import io.github.marcdvci.dryrun.STAGE
 import kotlinx.coroutines.launch
 
@@ -26,7 +28,12 @@ private const val SPATIAL_DATA = "com.picovr.permission.SPATIAL_DATA"
 fun HomeWindow(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val open = { scope.launch { context.openStage(STAGE, StageStyle.Mixed) } }
+    val open = {
+        scope.launch {
+            context.openStage(STAGE, StageStyle.Mixed)
+            context.closeWindowContainer(HOME)
+        }
+    }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { open() }
     Column(modifier.padding(56.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Text("Dry Run", fontSize = 56.sp)

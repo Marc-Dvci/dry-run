@@ -1,0 +1,246 @@
+package io.github.marcdvci.dryrun.state
+
+import io.github.marcdvci.dryrun.core.Advice
+import io.github.marcdvci.dryrun.core.Advisor
+import io.github.marcdvci.dryrun.core.Chair
+import io.github.marcdvci.dryrun.core.Change
+import io.github.marcdvci.dryrun.core.ClearanceMap
+import io.github.marcdvci.dryrun.core.Contact
+import io.github.marcdvci.dryrun.core.DryRun
+import io.github.marcdvci.dryrun.core.Place
+import io.github.marcdvci.dryrun.core.Places
+import io.github.marcdvci.dryrun.core.Pose
+import io.github.marcdvci.dryrun.core.Push
+import io.github.marcdvci.dryrun.core.Pusher
+import io.github.marcdvci.dryrun.core.Reach
+import io.github.marcdvci.dryrun.core.Room
+import io.github.marcdvci.dryrun.core.ScannedRoom
+import io.github.marcdvci.dryrun.core.Squeeze
+import io.github.marcdvci.dryrun.core.Trip
+import io.github.marcdvci.dryrun.core.TripResult
+import io.github.marcdvci.dryrun.core.Vec2
+import io.github.marcdvci.dryrun.core.Verdict
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+
+enum class Step {
+    WELCOME,
+    LOOKING,
+    READY,
+}
+
+/** Everything the windows and the Stage show. The moving chair is kept apart, in [Rehearsal.pose]. */
+data class RehearsalState(
+    val step: Step = Step.WELCOME,
+    val chair: Chair = Chair.STANDARD,
+    val scan: ScannedRoom? = null,
+    val room: Room? = null,
+    val places: List<Place> = emptyList(),
+    val trips: List<Trip> = emptyList(),
+    val results: List<TripResult> = emptyList(),
+    val selected: Int? = null,
+    val playing: Boolean = false,
+    val reach: Reach? = null,
+    val advice: Advice? = null,
+    val adviceWanted: Boolean = false,
+    val working: Boolean = false,
+    val touching: List<Contact> = emptyList(),
+    val found: Map<String, Int> = emptyMap(),
+) {
+    val result
+        get() = selected?.let(results::getOrNull)
+
+    /** Furniture that no longer stands where the scan saw it. */
+    val moved: List<Pair<String, Vec2>>
+        get() {
+            val before = scan?.room ?: return emptyList()
+            return room?.obstacles.orEmpty().mapNotNull { o ->
+                val by = before[o.id]?.let { o.centre - it.centre } ?: return@mapNotNull null
+                if (by.length() < 0.01) null else o.id to by
+            }
+        }
+
+    val worst: Verdict?
+        get() = results.maxOfOrNull { it.verdict }
+}
+
+/**
+ * The rehearsal: which chair, which room, which trips, and what was found. All geometry runs on
+ * [compute]; state changes are published from [scope].
+ */
+class Rehearsal(private val scope: CoroutineScope, private val compute: CoroutineDispatcher) {
+    private val mutable = MutableStateFlow(RehearsalState())
+    val state: StateFlow<RehearsalState> = mutable.asStateFlow()
+
+    private val mutablePose = MutableStateFlow(Pose(0.0, 0.0, 0.0))
+    val pose: StateFlow<Pose> = mutablePose.asStateFlow()
+
+    /** Called for every small move of the chair, so wheels can turn and sounds can play. */
+    var onRoll: (Push) -> Unit = {}
+
+    private var map: ClearanceMap? = null
+    private var analysis: Job? = null
+
+    fun look() = mutable.update { it.copy(step = Step.LOOKING, found = emptyMap()) }
+
+    fun saw(found: Map<String, Int>) = mutable.update { it.copy(found = found) }
+
+    fun enter(scan: ScannedRoom) {
+        mutable.update { RehearsalState(step = Step.READY, chair = it.chair, scan = scan, room = scan.room, working = true) }
+        analyse(placeChair = true)
+    }
+
+    fun leave() {
+        analysis?.cancel()
+        mutable.update { RehearsalState(chair = it.chair) }
+    }
+
+    fun choose(chair: Chair) {
+        if (chair == state.value.chair) return
+        mutable.update { it.copy(chair = chair) }
+        if (state.value.room != null) analyse()
+    }
+
+    /** Moves the chair by hand. [grip] is the held point in the chair's frame, [drag] a move over the floor. */
+    fun push(grip: Vec2, drag: Vec2): Push? {
+        val s = state.value
+        val room = s.room ?: return null
+        if (s.playing) mutable.update { it.copy(playing = false) }
+        val result = Pusher(s.chair, room).push(pose.value, grip, drag)
+        mutablePose.value = result.pose
+        if (result.blockedBy.map { it.obstacle.id } != s.touching.map { it.obstacle.id }) {
+            mutable.update { it.copy(touching = result.blockedBy) }
+        }
+        onRoll(result)
+        return result
+    }
+
+    fun release() = mutable.update { it.copy(touching = emptyList()) }
+
+    /** Slides a piece of furniture while it is held; it stays on the floor and out of other things. */
+    fun slide(id: String, by: Vec2): Boolean {
+        val room = state.value.room ?: return false
+        val piece = room[id] ?: return false
+        if (!piece.movable) return false
+        val moved = piece.moved(by)
+        if (!room.accepts(moved, tolerance = 0.03)) return false
+        mutable.update { it.copy(room = room.with(moved), advice = null) }
+        return true
+    }
+
+    /** The furniture was let go: run every trip again. */
+    fun settle() = analyse()
+
+    fun putBack() {
+        val scan = state.value.scan ?: return
+        mutable.update { it.copy(room = scan.room, advice = null) }
+        analyse()
+    }
+
+    fun select(index: Int?) {
+        val result = index?.let(state.value.results::getOrNull)
+        mutable.update { it.copy(selected = index, playing = result?.drive != null, advice = null) }
+        result?.drive?.poses?.firstOrNull()?.let { mutablePose.value = it }
+    }
+
+    fun play(on: Boolean) = mutable.update { it.copy(playing = on) }
+
+    /** Puts the chair on a pose of the route being shown. */
+    fun follow(pose: Pose, rolled: Double, turned: Double) {
+        mutablePose.value = pose
+        onRoll(Push(pose, rolled, turned, emptyList()))
+    }
+
+    fun addTrip(from: Place, to: Place) {
+        mutable.update { it.copy(trips = it.trips + Trip(from, to)) }
+        analyse(select = state.value.trips.size - 1)
+    }
+
+    fun setTrips(trips: List<Trip>) {
+        mutable.update { it.copy(trips = trips) }
+        analyse()
+    }
+
+    fun askForAdvice() {
+        val s = state.value
+        val room = s.room ?: return
+        mutable.update { it.copy(adviceWanted = true, working = true) }
+        scope.launch {
+            val advice = withContext(compute) { Advisor(room, s.chair, s.trips).advise(s.results) }
+            mutable.update { it.copy(advice = advice, working = false) }
+        }
+    }
+
+    fun takeAdvice() {
+        val change = state.value.advice?.change ?: return
+        mutable.update { s ->
+            val room = s.room ?: return@update s
+            s.copy(
+                room = when (change) {
+                    is Change.Move -> room.with(change.after)
+                    is Change.Remove -> room.without(change.obstacle.id)
+                },
+                advice = null,
+                adviceWanted = false,
+            )
+        }
+        analyse()
+    }
+
+    private fun analyse(placeChair: Boolean = false, select: Int? = state.value.selected) {
+        analysis?.cancel()
+        mutable.update { it.copy(working = true, playing = false, adviceWanted = false, advice = null) }
+        analysis =
+            scope.launch {
+                val s = state.value
+                val room = s.room ?: return@launch
+                val clearance = withContext(compute) { ClearanceMap.build(room, s.chair) }
+                map = clearance
+                val places = withContext(compute) { Places(room, s.chair, clearance).find() }
+                val trips =
+                    if (s.trips.isEmpty()) Places.day(places, room)
+                    else s.trips.mapNotNull { t ->
+                        val from = places.firstOrNull { it.id == t.from.id } ?: return@mapNotNull null
+                        val to = places.firstOrNull { it.id == t.to.id } ?: return@mapNotNull null
+                        Trip(from, to)
+                    }
+                if (placeChair) startingPose(places, clearance)?.let { mutablePose.value = it }
+                mutable.update { it.copy(places = places, trips = trips) }
+                val run = DryRun(room, s.chair, clearance)
+                val results = ArrayList<TripResult>()
+                for (trip in trips) {
+                    results.add(withContext(compute) { run.run(trip) })
+                    mutable.update { it.copy(results = results.toList()) }
+                    yield()
+                }
+                val start = trips.firstOrNull()?.from?.poses?.firstOrNull() ?: pose.value
+                val reach = withContext(compute) { run.reach(start) }
+                mutable.update {
+                    it.copy(reach = reach, working = false, selected = select?.takeIf { i -> i in results.indices })
+                }
+            }
+    }
+
+    /** An open spot near the person, so the chair appears where they can see it. */
+    private fun startingPose(places: List<Place>, map: ClearanceMap): Pose? =
+        (0 until map.size step 37)
+            .asSequence()
+            .filter { map[it] > 0.12 }
+            .map(map::pose)
+            .minByOrNull { it.position.distanceTo(Vec2(0.2, -1.6)) }
+            ?: places.firstOrNull()?.poses?.firstOrNull()
+}
+
+/** The spots to mark: those of the trip being shown, or of every trip when none is. */
+fun RehearsalState.marks(): List<Squeeze> =
+    (result?.squeezes ?: results.flatMap { it.squeezes }).sortedBy { it.clearance }.take(MAX_MARKS)
+
+const val MAX_MARKS = 5

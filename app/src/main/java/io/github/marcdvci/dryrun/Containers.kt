@@ -11,6 +11,7 @@ import io.github.marcdvci.dryrun.scene.RehearsalStage
 import io.github.marcdvci.dryrun.ui.HomeWindow
 
 const val STAGE = "rehearsal"
+const val HOME = "home"
 
 /** The containers of the app: a home window, and a Stage that lays the rehearsal over the real room. */
 fun dryRun(scope: SpatialAppScope) =
