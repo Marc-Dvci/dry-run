@@ -1,0 +1,108 @@
+package io.github.marcdvci.dryrun.core
+
+/**
+ * Finds the widest way through a [ClearanceMap]: the route whose narrowest moment is as wide as possible.
+ *
+ * A chair that can roll and turn on the spot can follow any connected set of free poses (it is small-time
+ * controllable), so whether it can get from A to B is a question of connectivity. Grid points are opened
+ * from the widest gap to the tightest; the gap at the moment A and B join is the answer, and it says by
+ * how many centimetres a route fails when there is none.
+ */
+class WidestRoute(private val map: ClearanceMap) {
+    private val parent = IntArray(map.size)
+    private val order = IntArray(map.size)
+    private val starts: IntArray
+
+    init {
+        // Counting sort by clearance, half a centimetre per bin, widest first.
+        val count = IntArray(BINS + 1)
+        for (i in 0 until map.size) count[bin(map[i]) + 1]++
+        for (b in 0 until BINS) count[b + 1] += count[b]
+        starts = count.copyOf()
+        val next = count.copyOf()
+        for (i in 0 until map.size) order[next[bin(map[i])]++] = i
+    }
+
+    private fun bin(clearance: Float): Int =
+        ((ClearanceMap.CAP - clearance) / STEP).toInt().coerceIn(0, BINS - 1)
+
+    private fun find(a: Int): Int {
+        var r = a
+        while (parent[r] != r) r = parent[r]
+        var c = a
+        while (parent[c] != r) {
+            val n = parent[c]
+            parent[c] = r
+            c = n
+        }
+        return r
+    }
+
+    private fun union(a: Int, b: Int) {
+        val ra = find(a)
+        val rb = find(b)
+        if (ra != rb) if (ra < rb) parent[rb] = ra else parent[ra] = rb
+    }
+
+    private inline fun neighbours(i: Int, visit: (Int) -> Unit) {
+        val h = map.headingOf(i)
+        val ix = map.ixOf(i)
+        val iz = map.izOf(i)
+        if (ix > 0) visit(i - 1)
+        if (ix < map.nx - 1) visit(i + 1)
+        if (iz > 0) visit(i - map.nx)
+        if (iz < map.nz - 1) visit(i + map.nx)
+        visit(map.index((h + 1) % map.headings, ix, iz))
+        visit(map.index((h + map.headings - 1) % map.headings, ix, iz))
+    }
+
+    /** The gap of the widest route from [from] to the nearest of [to], and where it is tightest. */
+    fun between(from: Int, to: Collection<Int>): Widest? {
+        if (from < 0 || to.isEmpty()) return null
+        java.util.Arrays.fill(parent, CLOSED)
+        val goals = to.filter { it >= 0 }.distinct()
+        if (goals.isEmpty()) return null
+        for (b in 0 until BINS) {
+            for (k in starts[b] until starts[b + 1]) {
+                val i = order[k]
+                parent[i] = i
+                neighbours(i) { n -> if (parent[n] != CLOSED) union(i, n) }
+            }
+            if (parent[from] == CLOSED) continue
+            val root = find(from)
+            val reached = goals.filter { parent[it] != CLOSED && find(it) == root }
+            if (reached.isNotEmpty()) return Widest(ClearanceMap.CAP - (b + 1) * STEP, reached)
+        }
+        return null
+    }
+
+    /** Every grid point that can be reached from [from] while keeping at least [gap]. */
+    fun reachable(from: Int, gap: Double): BooleanArray {
+        val seen = BooleanArray(map.size)
+        if (from < 0 || map[from] < gap) return seen
+        val queue = IntArray(map.size)
+        var head = 0
+        var tail = 0
+        queue[tail++] = from
+        seen[from] = true
+        while (head < tail) {
+            val i = queue[head++]
+            neighbours(i) { n ->
+                if (!seen[n] && map[n] >= gap) {
+                    seen[n] = true
+                    queue[tail++] = n
+                }
+            }
+        }
+        return seen
+    }
+
+    /** [gap] is a lower bound, correct to half a centimetre on this grid. */
+    data class Widest(val gap: Double, val goals: List<Int>)
+
+    private companion object {
+        const val CLOSED = -1
+        const val STEP = 0.005
+        const val BINS = 260
+    }
+}
