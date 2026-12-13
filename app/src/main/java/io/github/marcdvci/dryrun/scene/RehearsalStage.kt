@@ -1,5 +1,6 @@
 package io.github.marcdvci.dryrun.scene
 
+import android.util.Log
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +50,7 @@ import io.github.marcdvci.dryrun.ui.TRAY_WIDTH
 import io.github.marcdvci.dryrun.ui.Tray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -101,6 +103,15 @@ fun RehearsalStage() {
         rehearsal.onRoll = scene::roll
     }
     LaunchedEffect(Unit) { rehearsal.pose.collect { scene.place(it) } }
+
+    // How long the engine took, for the log.
+    LaunchedEffect(state.working) {
+        if (!state.working) return@LaunchedEffect
+        val begun = System.nanoTime()
+        val what = if (state.adviceWanted) "a fix" else "every trip"
+        rehearsal.state.first { !it.working }
+        Log.i("DryRun", "$what in ${(System.nanoTime() - begun) / 1_000_000} ms")
+    }
 
     // A knock each time the chair meets something new, and the rolling sound kept in step with its speed.
     val touching = state.touching.map { it.obstacle.id }.toSet()
