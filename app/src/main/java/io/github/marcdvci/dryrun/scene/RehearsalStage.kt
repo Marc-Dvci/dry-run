@@ -32,19 +32,23 @@ import io.github.marcdvci.dryrun.BuildConfig
 import io.github.marcdvci.dryrun.DryRunApplication
 import io.github.marcdvci.dryrun.day.PlannerClient
 import io.github.marcdvci.dryrun.HOME
-import io.github.marcdvci.dryrun.core.Pose
 import io.github.marcdvci.dryrun.core.SampleFlat
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.wrapAngle
 import io.github.marcdvci.dryrun.sense.RoomScanner
 import io.github.marcdvci.dryrun.state.MAX_MARKS
+import io.github.marcdvci.dryrun.state.Playback
 import io.github.marcdvci.dryrun.state.Step
 import io.github.marcdvci.dryrun.state.marks
 import io.github.marcdvci.dryrun.ui.CARD_HEIGHT
 import io.github.marcdvci.dryrun.ui.CARD_WIDTH
 import io.github.marcdvci.dryrun.ui.Deck
 import io.github.marcdvci.dryrun.ui.SqueezeLabel
+import io.github.marcdvci.dryrun.ui.TRAY_HEIGHT
+import io.github.marcdvci.dryrun.ui.TRAY_WIDTH
+import io.github.marcdvci.dryrun.ui.Tray
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,6 +66,7 @@ fun RehearsalStage() {
     val planner = remember { PlannerClient(BuildConfig.PLANNER_URL) }
     // One size for every question: a panel keeps the size of whatever it showed first.
     val deckSize = panelSize(CARD_WIDTH.dp, CARD_HEIGHT.dp)
+    val traySize = panelSize(TRAY_WIDTH.dp, TRAY_HEIGHT.dp)
     val labelSize = panelSize(Dp.Unspecified, Dp.Unspecified)
     var content by remember { mutableStateOf<SpatialViewContent?>(null) }
 
@@ -113,28 +118,22 @@ fun RehearsalStage() {
         }
     }
 
-    // Plays the selected trip at an easy walking pace, slower where it is tight.
-    LaunchedEffect(state.selected, state.playing) {
-        val poses = state.result?.drive?.poses ?: return@LaunchedEffect
+    // Plays the selected trip, from above or from the seat, up to the thing that stops the chair.
+    LaunchedEffect(state.take, state.playing) {
+        val result = state.result ?: return@LaunchedEffect
         if (!state.playing) return@LaunchedEffect
-        val tight = state.result?.squeezes.orEmpty().map { it.pose.position }
-        var at = 0.0
+        val playback = Playback(result, state.seated)
+        // Time to look around before the chair sets off.
+        if (state.seated) delay(SETTLING_IN)
         var last = withFrameNanos { it }
-        while (at < poses.size - 1) {
+        while (!playback.done) {
             val now = withFrameNanos { it }
-            val here = poses[at.toInt()]
-            val slow = if (tight.any { it.distanceTo(here.position) < 0.5 }) 0.45 else 1.0
-            at = (at + (now - last) / 1e9 * POSES_PER_SECOND * slow).coerceAtMost(poses.size - 1.0)
+            val next = playback.advance((now - last) / 1e9)
             last = now
-            val i = at.toInt().coerceAtMost(poses.size - 2)
-            val (a, b) = poses[i] to poses[i + 1]
-            val t = at - i
-            val turn = wrapAngle(b.yaw - a.yaw)
-            val next = Pose(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, wrapAngle(a.yaw + turn * t))
             val moved = next.position - rehearsal.pose.value.position
             rehearsal.follow(next, moved.dot(next.forward), wrapAngle(next.yaw - rehearsal.pose.value.yaw))
         }
-        rehearsal.play(false)
+        rehearsal.arrive()
     }
 
     SpatialView(
@@ -173,6 +172,10 @@ fun RehearsalStage() {
                 val now by rehearsal.state.collectAsState()
                 PicoTheme { Deck(now, rehearsal, planner::ask, onLeave = { scope.launch { context.openWindowContainer(HOME); closeStage() } }) }
             }
+            AttachmentPanel(id = TRAY, size = traySize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
+                val now by rehearsal.state.collectAsState()
+                PicoTheme { Tray(now, rehearsal) }
+            }
             for (i in 0 until MAX_MARKS) {
                 AttachmentPanel(id = "$LABEL$i", size = labelSize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
                     val now by rehearsal.state.collectAsState()
@@ -181,7 +184,7 @@ fun RehearsalStage() {
             }
         },
         initial = { c, panels ->
-            scene.attach(c, panels.entity(DECK), (0 until MAX_MARKS).mapNotNull { panels.entity("$LABEL$it") })
+            scene.attach(c, panels.entity(DECK), panels.entity(TRAY), (0 until MAX_MARKS).mapNotNull { panels.entity("$LABEL$it") })
             content = c
         },
     )
@@ -203,6 +206,7 @@ sealed interface Held {
 
 /** Where the hand holds the chair: the front, so that pulling leads it like a trolley. */
 private val GRIP = Vec2(0.0, -0.55)
-private const val POSES_PER_SECOND = 24.0
+private const val SETTLING_IN = 1_400L
 private const val DECK = "deck"
+private const val TRAY = "tray"
 private const val LABEL = "mark-"

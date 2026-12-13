@@ -1,8 +1,10 @@
 package io.github.marcdvci.dryrun.scene
 
 import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.DirectionalLightComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.LookAtComponent
+import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import io.github.marcdvci.dryrun.core.Chair
@@ -23,11 +25,17 @@ class RehearsalScene {
 
     /** The real floor: room coordinates at life size. */
     private val floor = Entity()
-    private val drawing = FloorDrawing(tape = 0.045, lift = 0.006)
+    private val behind = Behind()
+    private val drawing = FloorDrawing(tape = 0.045, lift = 0.006, made = behind::hides)
 
     /** Holds the miniature at waist height in front of the person. */
     private val stand = Entity()
-    private var miniature: Miniature? = null
+    private var miniature: RoomModel? = null
+    private var occluder: Entity? = null
+    private var scan: ScannedRoom? = null
+    private val seat = Seat(stage)
+    private var deck: Entity? = null
+    private var tray: Entity? = null
     private var lifeSize: ChairRig? = null
     private var toy: ChairRig? = null
     private var labels: List<Entity> = emptyList()
@@ -35,10 +43,11 @@ class RehearsalScene {
     private var sounds: ChairSounds? = null
     private var real = true
 
-    fun attach(content: SpatialViewContent, deck: Entity?, labels: List<Entity>) {
+    fun attach(content: SpatialViewContent, deck: Entity?, tray: Entity?, labels: List<Entity>) {
         content.addEntity(stage)
         // A SpatialView has its origin in the middle of its box; the scan is in Stage coordinates.
         stage.transform.setPosition(stage.convertPositionFrom(Vector3(0f, 0f, 0f), null))
+        stage.addChild(sun())
         stage.addChild(floor)
         floor.addChild(drawing.root)
         stage.addChild(stand)
@@ -48,6 +57,12 @@ class RehearsalScene {
             it.transform.setScaleVector(Vector3(CARD_SCALE))
             stage.addChild(it)
         }
+        this.deck = deck
+        tray?.let {
+            stage.addChild(it)
+            it.enabled = false
+        }
+        this.tray = tray
         this.labels = labels
         labels.forEach {
             floor.addChild(it)
@@ -59,9 +74,12 @@ class RehearsalScene {
 
     fun furnish(scan: ScannedRoom, real: Boolean) {
         this.real = real
+        this.scan = scan
         miniature?.root?.destroy(true)
+        occluder?.destroy(true)
+        occluder = if (real) behind.first { RoomModel.occluder(scan) }.also(floor::addChild) else null
         floor.transform.setPosition(Vector3(0f, scan.floorHeight.toFloat(), 0f))
-        val model = Miniature(scan)
+        val model = RoomModel(scan, RoomModel.Size.TABLETOP)
         // Measured from where the person stands, not from the scanned floor: a scan can find its biggest floor on a
         // raised platform (40 cm up in the emulator's bedroom), and the model must stay at the same height in hand.
         stand.transform.setPosition(Vector3(STAND_ASIDE, STAND_HEIGHT.toFloat(), STAND_AHEAD))
@@ -77,6 +95,7 @@ class RehearsalScene {
         val small = ChairRig.load(chair)
         lifeSize?.destroy()
         toy?.destroy()
+        behind.hides(big.root)
         big.makeGrabbable(0.0)
         small.makeGrabbable(0.9)
         floor.addChild(big.root)
@@ -89,14 +108,40 @@ class RehearsalScene {
         sounds?.follow(if (real) big.root else small.root)
     }
 
+    /** Daylight from behind the left shoulder: it gives the model its shadows, on the table and around the seat. */
+    private fun sun() =
+        Entity().also {
+            it.components.set(DirectionalLightComponent(Color4(1f, 0.95f, 0.88f, 1f), SUNLIGHT, castsShadowEnabled = true))
+            it.transform.setEulerAngles(EulerAngles(-55f, -35f, 0f))
+        }
+
     /** The chair has just met something. */
     fun knock() = sounds?.knock()
 
-    fun tick(seconds: Double) = sounds?.tick(seconds)
+    fun tick(seconds: Double) {
+        sounds?.tick(seconds)
+        seat.tick(seconds)
+    }
+
+    /** Puts the person in the chair, or back in their room with the model in front of them. */
+    private fun sit(down: Boolean) {
+        if (down == seat.taken) return
+        val chair = lifeSize ?: return
+        if (down) seat.take(scan ?: return, chair.root, tray)
+        else {
+            seat.leave()
+            floor.addChild(chair.root)
+        }
+        place(pose)
+        stand.enabled = !down
+        deck?.enabled = !down
+        tray?.enabled = down
+        sounds?.follow(if (real || down) chair.root else toy?.root ?: chair.root)
+    }
 
     fun place(p: Pose) {
         pose = p
-        lifeSize?.place(p)
+        if (seat.taken) seat.place(p) else lifeSize?.place(p)
         toy?.place(p, 0.01)
     }
 
@@ -107,6 +152,12 @@ class RehearsalScene {
     }
 
     fun update(state: RehearsalState) {
+        sit(state.seated)
+        seat.update(state)
+        if (state.seated) {
+            floor.enabled = false
+            return
+        }
         // The sample flat is not the room around the person: only its miniature is shown.
         floor.enabled = state.real
         if (state.real) drawing.update(state, showReach = false)
@@ -129,7 +180,7 @@ class RehearsalScene {
     }
 
     fun grab(hit: Entity?): Held? {
-        if (hit == null) return null
+        if (hit == null || seat.taken) return null
         if (hit.within(toy?.root)) return Held.ChairHeld(onMiniature = true)
         if (hit.within(lifeSize?.root)) return Held.ChairHeld(onMiniature = false)
         return miniature?.owner(hit)?.let { Held.Furniture(it) }
@@ -157,6 +208,8 @@ class RehearsalScene {
 
         /** Tipped toward the person, like a drafting table. */
         const val STAND_TILT = 24f
+        /** In lux: enough for clear shadows without bleaching the white walls. */
+        const val SUNLIGHT = 2200f
         const val LABEL_LIFT = 0.42
 
         /**

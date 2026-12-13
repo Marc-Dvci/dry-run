@@ -283,7 +283,17 @@ private fun ColumnScope.TripPage(state: RehearsalState, rehearsal: Rehearsal) {
         }
         else -> Finding(result, state.chair)
     }
-    Quiet(if (state.real) "The full-size chair drives this route across your floor." else "The toy chair drives this route on the model.")
+    if (result?.drive != null) {
+        Tile("Sit in the chair and ride this trip", rehearsal::sit, Modifier.fillMaxWidth(), accent = Look.Spike.copy(alpha = 0.6f), padding = PaddingValues(horizontal = 28.dp, vertical = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+                Image(painterResource(PICTURES.getValue(state.chair.id)), contentDescription = null, modifier = Modifier.size(84.dp), contentScale = ContentScale.Fit)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Sit in the chair", color = Look.Paper, fontSize = 29.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Ride this trip at full size, from seated eye height", color = Look.Quiet, fontSize = 23.sp)
+                }
+            }
+        }
+    }
     Actions {
         Pill("All trips", rehearsal::back, primary = false)
         Pill("Watch again", { rehearsal.select(i) }, primary = false, enabled = result?.drive != null)
@@ -390,6 +400,37 @@ private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
         if (moves.isNotEmpty()) Pill("Put everything back", rehearsal::putBack, primary = false)
         Spacer(Modifier.weight(1f))
         Pill("Back to the trips", rehearsal::back)
+    }
+}
+
+const val TRAY_WIDTH = 720
+const val TRAY_HEIGHT = 270
+
+/** The tray in front of the person in the chair: where the trip goes, what stopped it, and the way out. */
+@Composable
+fun Tray(state: RehearsalState, rehearsal: Rehearsal) {
+    val result = state.result ?: return
+    val halted = !state.playing && state.touching.isNotEmpty()
+    // Of all the spots that are too narrow, the one the chair is now pressed against.
+    val here = result.squeezes.filter { it.verdict == Verdict.STUCK }.maxByOrNull { s -> s.between.count { b -> state.touching.any { it.obstacle.id == b.id } } }
+    Column(
+        Modifier.size(TRAY_WIDTH.dp, TRAY_HEIGHT.dp).clip(RoundedCornerShape(Kit.Corner)).background(Kit.Ground).padding(horizontal = 38.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Overline(result.trip.name)
+        when {
+            state.playing -> Lead("On the way")
+            halted -> {
+                Lead(here?.let { "Stuck " + Words.between(it).replaceFirstChar { c -> c.lowercase() } } ?: "Stuck here", Look.Stuck)
+                here?.let { Quiet(Words.squeeze(it)) }
+            }
+            else -> Lead("Arrived", Look.of(result.verdict))
+        }
+        Actions {
+            Pill("Again", rehearsal::sit, primary = false)
+            Spacer(Modifier.weight(1f))
+            Pill("Get out of the chair", rehearsal::stand)
+        }
     }
 }
 

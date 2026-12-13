@@ -44,6 +44,8 @@ data class TripResult(
     val gap: Double,
     val drive: Drive?,
     val squeezes: List<Squeeze>,
+    /** Where a chair that does not pass comes to a halt, as a position in [Drive.poses]. */
+    val stopsAt: Int? = null,
 )
 
 /** Where the chair can go at all, as a share of the floor and cell by cell. */
@@ -62,7 +64,7 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
     fun run(trips: List<Trip>): List<TripResult> = trips.map(::run)
 
     fun run(trip: Trip): TripResult {
-        val start = trip.from.poses.filter { map.nearest(it) >= 0 }.maxByOrNull { map.sample(it) }
+        val start = trip.from.starts.filter { map.nearest(it) >= 0 }.maxByOrNull { map.sample(it) }
         val goals = trip.to.poses.map(map::nearest).filter { it >= 0 }
         if (start == null || goals.isEmpty()) return TripResult(trip, Verdict.STUCK, -1.0, null, emptyList())
         val found =
@@ -86,7 +88,18 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
                     drive == null || drive.changesOfDirection > MANY_SHUFFLES -> Verdict.TIGHT
                     else -> Verdict.CLEAR
                 }
-        return TripResult(trip, verdict, found.gap, drive, squeezes)
+        return TripResult(trip, verdict, found.gap, drive, squeezes, if (verdict == Verdict.STUCK) drive?.let { halt(it.poses) } else null)
+    }
+
+    /**
+     * The planned route of a trip that does not pass runs on through whatever is in the way. The chair gets as far
+     * as the last pose before it would touch. A start that is itself too tight does not count: one begins there.
+     */
+    private fun halt(poses: List<Pose>): Int? {
+        val touches = { p: Pose -> map.sample(p) < NEAR_TOUCH && clearance(chair, p, room) < -OVERLAP }
+        val free = poses.indexOfFirst { !touches(it) }
+        if (free < 0) return null
+        return (free until poses.size).firstOrNull { touches(poses[it]) }?.let { maxOf(it - 1, 0) }
     }
 
     /**
@@ -246,6 +259,10 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
         /** What a fine grid can miss: half a cell each way, and half a step of heading. */
         const val FINE_SLACK = 0.012
         const val MANY_SHUFFLES = 4
+
+        /** A drive may graze things by this much: it is how far the grid can be wrong. */
+        const val OVERLAP = 0.015
+        const val NEAR_TOUCH = 0.06
     }
 }
 

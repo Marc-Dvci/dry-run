@@ -20,6 +20,7 @@ import io.github.marcdvci.dryrun.core.Trip
 import io.github.marcdvci.dryrun.core.TripResult
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
+import io.github.marcdvci.dryrun.core.contacts
 import io.github.marcdvci.dryrun.day.DayPlan
 import io.github.marcdvci.dryrun.day.DayReader
 import kotlinx.coroutines.CoroutineDispatcher
@@ -77,6 +78,10 @@ data class RehearsalState(
     val results: List<TripResult> = emptyList(),
     val selected: Int? = null,
     val playing: Boolean = false,
+    /** Counts the times a trip was started, so starting the same one again plays it from the beginning. */
+    val take: Int = 0,
+    /** The trip is seen from the seat of the chair, at full size, instead of from above. */
+    val seated: Boolean = false,
     val reach: Reach? = null,
     val advice: Advice? = null,
     val adviceWanted: Boolean = false,
@@ -213,7 +218,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             when (it.page) {
                 Page.CHAIR -> it
                 Page.TRIPS -> it.copy(page = Page.CHAIR)
-                Page.TRIP, Page.MOVES, Page.DAY -> it.copy(page = Page.TRIPS, selected = null, playing = false, done = null)
+                Page.TRIP, Page.MOVES, Page.DAY -> it.copy(page = Page.TRIPS, selected = null, playing = false, seated = false, touching = emptyList(), done = null)
                 Page.FIX -> it.copy(page = Page.TRIP, done = null)
             }
         }
@@ -260,6 +265,8 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             it.copy(
                 selected = index,
                 playing = result?.drive != null,
+                take = it.take + 1,
+                touching = emptyList(),
                 page = if (index == null) Page.TRIPS else Page.TRIP,
                 advice = it.advice?.takeIf { a -> a.trip == result?.trip },
                 done = if (index == it.selected) it.done else null,
@@ -268,7 +275,23 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         result?.drive?.poses?.firstOrNull()?.let { mutablePose.value = it }
     }
 
-    fun play(on: Boolean) = mutable.update { it.copy(playing = on) }
+    /** Gets into the chair: the trip on show starts again, seen from its seat. */
+    fun sit() {
+        val s = state.value
+        if (s.result?.drive == null) return
+        mutable.update { it.copy(seated = true) }
+        select(s.selected)
+    }
+
+    /** Gets out again. The chair stays where it was. */
+    fun stand() = mutable.update { it.copy(seated = false, playing = false) }
+
+    /** The chair has come to the end of its drive, or to the thing that stops it. */
+    fun arrive() =
+        mutable.update { s ->
+            val against = s.room?.takeIf { s.result?.stopsAt != null }?.let { contacts(s.chair, pose.value, it, within = TOUCHING) }
+            s.copy(playing = false, touching = against.orEmpty())
+        }
 
     /** Puts the chair on a pose of the route being shown. */
     fun follow(pose: Pose, rolled: Double, turned: Double) {
@@ -292,8 +315,8 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         val room = s.room ?: return
         val index = s.selected?.takeIf { s.results[it].verdict != Verdict.CLEAR } ?: s.results.indexOfFirst { it.verdict == s.worst }
         val result = s.results.getOrNull(index) ?: return
-        if (s.advice?.trip == result.trip) return mutable.update { it.copy(page = Page.FIX, selected = index, playing = false) }
-        mutable.update { it.copy(adviceWanted = true, working = true, selected = index, playing = false, page = Page.FIX, done = null) }
+        if (s.advice?.trip == result.trip) return mutable.update { it.copy(page = Page.FIX, selected = index, playing = false, seated = false, touching = emptyList()) }
+        mutable.update { it.copy(adviceWanted = true, working = true, selected = index, playing = false, seated = false, touching = emptyList(), page = Page.FIX, done = null) }
         analysis?.cancel()
         analysis =
             scope.launch {
@@ -358,9 +381,12 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             .asSequence()
             .filter { map[it] > 0.12 }
             .map(map::pose)
-            .minByOrNull { it.position.distanceTo(Vec2(1.3, -2.5)) }
+            .minByOrNull { it.position.distanceTo(Vec2(1.9, -2.8)) }
             ?: places.firstOrNull()?.poses?.firstOrNull()
 }
+
+/** How near a thing has to be to be what stopped the chair: one step of a drive. */
+private const val TOUCHING = 0.03
 
 /** The spots to mark: those of the trip being shown, or of every trip when none is. */
 fun RehearsalState.marks(): List<Squeeze> =

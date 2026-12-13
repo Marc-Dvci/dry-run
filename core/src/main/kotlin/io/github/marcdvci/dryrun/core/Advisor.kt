@@ -86,7 +86,7 @@ class Advisor(private val room: Room, private val chair: Chair, private val othe
     }
 
     private fun seemsOpen(map: ClearanceMap, trip: Trip): Boolean {
-        val from = trip.from.poses.map(map::nearest).filter { it >= 0 }.maxByOrNull { map[it] } ?: return false
+        val from = trip.from.starts.map(map::nearest).filter { it >= 0 }.maxByOrNull { map[it] } ?: return false
         val found = WidestRoute(map).between(from, trip.to.poses.map(map::nearest)) ?: return false
         return found.gap > chair.sideMargin - COARSE_SLACK
     }

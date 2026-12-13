@@ -119,4 +119,16 @@ class GeometryTest {
 
     private fun randomShape(r: Random) =
         ConvexPolygon.of(List(3 + r.nextInt(6)) { Vec2(r.nextDouble(-1.0, 1.0), r.nextDouble(-1.0, 1.0)) })
+
+    @Test
+    fun `from a pose, what is ahead in the room is ahead of the person`() {
+        val pose = Pose(1.5, -2.0, 0.7)
+        val seen = pose.inverse()
+        fun fromSeat(p: Vec2) = p.rotated(seen.yaw) + seen.position
+        val ahead = fromSeat(pose.position + pose.forward * 3.0)
+        assertEquals(0.0, ahead.x, 1e-9)
+        assertEquals(-3.0, ahead.z, 1e-9)
+        assertEquals(0.0, fromSeat(pose.position).length(), 1e-9)
+        assertEquals(2.0, fromSeat(pose.position + pose.right * 2.0).x, 1e-9)
+    }
 }

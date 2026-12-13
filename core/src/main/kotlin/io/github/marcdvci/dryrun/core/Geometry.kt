@@ -58,6 +58,9 @@ data class Pose(val x: Double, val z: Double, val yaw: Double) {
     val right
         get() = Vec2(cos(yaw), -sin(yaw))
 
+    /** Where the origin of the floor is, and how it lies, for someone at this pose. */
+    fun inverse() = (-position).rotated(-yaw).let { Pose(it.x, it.z, -yaw) }
+
     fun toWorld(local: Vec2): Vec2 = local.rotated(yaw) + position
 }
 

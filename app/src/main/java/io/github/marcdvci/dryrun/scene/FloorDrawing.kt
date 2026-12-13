@@ -18,7 +18,7 @@ import io.github.marcdvci.dryrun.state.marks
  * Draws a rehearsal on a floor: tape round the furniture, the route in dashes, a ring or a cross where it
  * is tight. The same drawing is used twice, at life size on the real floor and on the miniature.
  */
-class FloorDrawing(private val tape: Double, private val lift: Double) {
+class FloorDrawing(private val tape: Double, private val lift: Double, private val made: (Entity) -> Unit = {}) {
     val root = Entity()
     private val layers = HashMap<String, Entity>()
     private var drawn: Any? = null
@@ -90,7 +90,7 @@ class FloorDrawing(private val tape: Double, private val lift: Double) {
     private fun layer(name: String, material: Material, draw: MeshSketch.() -> Unit) {
         layers.remove(name)?.destroy(true)
         val mesh = MeshSketch().apply(draw).build(name) ?: return material.close()
-        layers[name] = ModelEntity(mesh, material).also { root.addChild(it) }
+        layers[name] = ModelEntity(mesh, material).also(made).also { root.addChild(it) }
     }
 }
 

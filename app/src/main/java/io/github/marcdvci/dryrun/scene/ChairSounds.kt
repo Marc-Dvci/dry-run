@@ -15,8 +15,9 @@ import kotlin.math.min
  * meets something. With the headset's spatial audio the knock comes from the corner where the chair is stuck.
  */
 class ChairSounds {
-    private val roll = AudioResource.load("roll", "asset://sounds/roll.wav", LoadType.FROM_ASSETS)
-    private val bump = AudioResource.load("bump", "asset://sounds/bump.wav", LoadType.FROM_ASSETS)
+    // Global: a sound otherwise goes with the first chair that played it, and changing chair would silence the next.
+    private val roll = AudioResource.load("roll", "asset://sounds/roll.wav", LoadType.FROM_ASSETS).apply { toGlobal() }
+    private val bump = AudioResource.load("bump", "asset://sounds/bump.wav", LoadType.FROM_ASSETS).apply { toGlobal() }
     private var rolling: AudioPlayerController? = null
     private var knock: Entity? = null
     private var travelled = 0.0
@@ -64,6 +65,8 @@ class ChairSounds {
         rolling = null
         knock?.destroy(true)
         knock = null
+        roll.close()
+        bump.close()
     }
 
     private fun source() =

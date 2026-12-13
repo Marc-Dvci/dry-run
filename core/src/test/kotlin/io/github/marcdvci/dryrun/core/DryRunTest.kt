@@ -131,4 +131,22 @@ class DryRunTest {
             assertEquals(clearance(chair, p, room).coerceAtMost(ClearanceMap.CAP), map[i].toDouble(), 1e-4)
         }
     }
+
+    @Test
+    fun `a chair that does not pass halts just before it would touch`() {
+        val room = Rooms.doorway(0.55)
+        val r = DryRun(room, chair).run(across)
+        val poses = r.drive!!.poses
+        val halt = poses[r.stopsAt!!]
+        assertTrue(clearance(chair, halt, room) >= -DryRun.OVERLAP) { "Overlaps by ${clearance(chair, halt, room)}" }
+        assertTrue(clearance(chair, poses[r.stopsAt!! + 1], room) < -DryRun.OVERLAP)
+        // It started on the south side and its footrests reached the wall, whose near face is at 2.05 m.
+        assertTrue(halt.z > 2.05) { "Halted at $halt, past the doorway" }
+        assertTrue(poses.take(r.stopsAt!!).all { clearance(chair, it, room) >= -DryRun.OVERLAP })
+    }
+
+    @Test
+    fun `a chair that passes, even barely, does not halt`() {
+        for (w in listOf(0.70, 0.90)) assertNull(DryRun(Rooms.doorway(w), chair).run(across).stopsAt) { "Opening of $w m" }
+    }
 }

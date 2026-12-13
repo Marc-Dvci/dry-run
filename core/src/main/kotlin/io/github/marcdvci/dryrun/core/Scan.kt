@@ -1,5 +1,6 @@
 package io.github.marcdvci.dryrun.core
 
+import java.util.stream.Collectors
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -39,8 +40,11 @@ class ScanPiece(val id: String, val label: String, val vertices: List<Vec3>, val
 /** A flat surface of the scan: a table top, a door. [outline] runs round its edge. */
 class ScanPlane(val id: String, val label: String, val outline: List<Vec3>, val level: Boolean)
 
-/** The room a scan turned into, with each obstacle linked to the pieces it was made from. */
-data class ScannedRoom(val room: Room, val floorHeight: Double, val pieces: Map<String, List<ScanPiece>>)
+/**
+ * The room a scan turned into, with each obstacle linked to the pieces it was made from, and the [walls] one cannot
+ * see through.
+ */
+data class ScannedRoom(val room: Room, val floorHeight: Double, val pieces: Map<String, List<ScanPiece>>, val walls: List<WallFace> = emptyList())
 
 /**
  * Turns a labelled scan into a [Room]: finds the floor, slices everything into the layer that meets the
@@ -55,9 +59,14 @@ class RoomBuilder(private val pieces: List<ScanPiece>, private val planes: List<
         val groups = group(standing, floor)
         val sources = LinkedHashMap<String, List<ScanPiece>>()
         val obstacles = ArrayList<Obstacle>()
-        for (g in groups) {
-            val kind = kindOf(g.first().label)
-            val slabs = LAYERS.flatMap { (bottom, top) -> slabs(g, kind, floor, bottom, top) }
+        // Slicing thousands of triangles is most of the work, and one thing never depends on another.
+        val sliced =
+            groups
+                .parallelStream()
+                .map { g -> kindOf(g.first().label).let { k -> k to LAYERS.flatMap { (bottom, top) -> slabs(g, k, floor, bottom, top) } } }
+                .collect(Collectors.toList())
+        for ((g, made) in groups.zip(sliced)) {
+            val (kind, slabs) = made
             if (slabs.isEmpty()) continue
             val id = "${kind.name.lowercase()}-${obstacles.count { it.kind == kind } + 1}"
             val built = Obstacle(id, kind, slabs)
@@ -65,7 +74,7 @@ class RoomBuilder(private val pieces: List<ScanPiece>, private val planes: List<
             obstacles.add(built.copy(name = nameOf(kind, height, built.hull), movable = isMovable(kind, height, built.hull)))
             sources[id] = g
         }
-        return ScannedRoom(Room(name, outline, obstacles, surfaces = surfaces(obstacles, floor)), floor, sources)
+        return ScannedRoom(Room(name, outline, obstacles, surfaces = surfaces(obstacles, floor)), floor, sources, wallFaces(planes, pieces))
     }
 
     /** Table tops that the mesh labels as part of something else, such as a kitchen island. */

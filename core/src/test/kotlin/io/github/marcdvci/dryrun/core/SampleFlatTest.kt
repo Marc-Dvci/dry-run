@@ -49,4 +49,19 @@ class SampleFlatTest {
         val top = table.slabs.filter { it.bottom > 0.5 }.sumOf { s -> s.parts.sumOf { it.area() } }
         assertTrue(legs < top / 10) { "Legs cover $legs, top $top" }
     }
+
+    @Test
+    fun `someone coming home has the door behind them`() {
+        val door = flat.room.obstacles.first { it.kind == Kind.DOOR }
+        val start = trip("Bed").drive!!.poses.first()
+        val toDoor = (door.centre - start.position).normalized()
+        assertTrue(start.forward.dot(toDoor) < -0.95) { "Starts at $start, door at ${door.centre}" }
+    }
+
+    @Test
+    fun `someone going out ends in front of the door, facing it`() {
+        val places = Places(flat.room, chair, map).find()
+        val door = flat.room.obstacles.first { it.kind == Kind.DOOR }
+        for (p in places.first { it.name == "Door" }.poses) assertTrue(p.forward.dot((door.centre - p.position).normalized()) > 0.95)
+    }
 }

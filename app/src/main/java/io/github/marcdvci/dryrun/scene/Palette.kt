@@ -3,6 +3,7 @@ package io.github.marcdvci.dryrun.scene
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MaterialCullingMode
 import com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial
+import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
 import io.github.marcdvci.dryrun.core.Verdict
@@ -41,5 +42,21 @@ object Palette {
             setRoughness(roughness)
             setMetallic(0f)
             setCullingMode(MaterialCullingMode.NONE)
+        }
+
+    /** Fills the depth but not the picture. Whatever is drawn after it and stands behind it does not show. */
+    fun hidden(): UnlitMaterial =
+        UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4(0f, 0f, 0f, 0f))
+            setDepthTest(true)
+            setDepthWrite(true)
+            setCullingMode(MaterialCullingMode.NONE)
+        }
+
+    fun picture(file: String, blending: BlendingMode): UnlitMaterial =
+        UnlitMaterial.create(blending).apply {
+            setBaseColorTexture(TextureResource.load("textures/$file"))
+            setCullingMode(MaterialCullingMode.NONE)
+            setApplyToneMapping(false)
         }
 }

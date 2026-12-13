@@ -114,8 +114,11 @@ data class Obstacle(
     }
 }
 
-/** A named place a person goes to: beside the bed, at the table, through the door. */
-data class Place(val id: String, val name: String, val poses: List<Pose>, val obstacleId: String? = null)
+/**
+ * A named place a person goes to: beside the bed, at the table, through the door. [starts] is how a trip sets off
+ * from there: someone who has come in through a door has it behind them.
+ */
+data class Place(val id: String, val name: String, val poses: List<Pose>, val obstacleId: String? = null, val starts: List<Pose> = poses)
 
 /** A table top that is not an obstacle of its own. */
 data class Surface(val id: String, val name: String, val outline: ConvexPolygon, val height: Double)

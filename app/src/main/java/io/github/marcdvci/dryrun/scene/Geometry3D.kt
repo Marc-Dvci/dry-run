@@ -1,5 +1,6 @@
 package io.github.marcdvci.dryrun.scene
 
+import com.pico.spatial.core.ecs.BoundingBox
 import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.math.Vector3
@@ -63,6 +64,13 @@ class MeshSketch {
             triangle(left[i].at(height), right[i].at(height), right[i + 1].at(height))
             triangle(left[i].at(height), right[i + 1].at(height), left[i + 1].at(height))
         }
+    }
+
+    /** A straight line with square ends. */
+    fun strip(a: Vec2, b: Vec2, width: Double, height: Double) {
+        val along = (b - a).normalized()
+        val side = Vec2(-along.z, along.x) * (width / 2)
+        flat(listOf(a + side, a - side, b - side, b + side), height)
     }
 
     /** Tape round a closed outline. Strips overlap at the corners, as they do when laid by hand. */
@@ -143,6 +151,21 @@ class MeshSketch {
         }
     }
 
+    /** An upright board from [a] to [b], between two heights. */
+    fun slab(a: Vec2, b: Vec2, thickness: Double, bottom: Double, top: Double) {
+        val along = (b - a).normalized()
+        val side = Vec2(-along.z, along.x) * (thickness / 2)
+        val ring = listOf(a + side, a - side, b - side, b + side)
+        flat(ring, top)
+        for (i in ring.indices) upright(ring[i], ring[(i + 1) % 4], bottom, top)
+    }
+
+    /** An upright rectangle from [a] to [b]. */
+    fun upright(a: Vec2, b: Vec2, bottom: Double, top: Double) {
+        triangle(a.at(bottom), a.at(top), b.at(top))
+        triangle(a.at(bottom), b.at(top), b.at(bottom))
+    }
+
     /** A solid block on the floor. A line, such as a scanned wall surface, is given [thickness]. */
     fun block(shape: ConvexPolygon, height: Double, thickness: Double) {
         val p = shape.points
@@ -164,15 +187,16 @@ class MeshSketch {
 
     fun build(name: String): MeshResource? {
         if (isEmpty) return null
-        val model = MeshModel(positions, indices, normals)
-        return MeshResource.createWithMeshModel(model, bounds(), name)
+        return MeshResource.createWithMeshModel(MeshModel(positions, indices, normals), bounds(), name)
     }
 
-    private fun bounds() =
-        com.pico.spatial.core.ecs.BoundingBox(
-            Vector3(positions.minOf { it.x }, positions.minOf { it.y } - 0.001f, positions.minOf { it.z }),
-            Vector3(positions.maxOf { it.x }, positions.maxOf { it.y } + 0.001f, positions.maxOf { it.z }),
-        )
+    /** The box round everything, which the renderer uses to skip what is out of view. */
+    private fun bounds(): BoundingBox {
+        val low = Vector3(positions.minOf { it.x }, positions.minOf { it.y }, positions.minOf { it.z })
+        val high = Vector3(positions.maxOf { it.x }, positions.maxOf { it.y }, positions.maxOf { it.z })
+        // Tape is flat, and a box without height counts as empty.
+        return BoundingBox(center = (low + high) * 0.5f, halfExtent = (high - low) * 0.5f + Vector3(0f, 0.001f, 0f))
+    }
 }
 
 internal fun Vec2.at(height: Double) = Vector3(x.toFloat(), height.toFloat(), z.toFloat())

@@ -310,6 +310,53 @@ class RehearsalTest {
         assertEquals(usual.size, r.now.results.size)
     }
 
+    @Test
+    fun `sitting in the chair starts the trip on show again, and standing up leaves the chair there`() = rehearse { r ->
+        r.sit()
+        assertFalse(r.now.seated)
+        r.select(r.trip("Door to Bed"))
+        val start = r.pose.value
+        r.follow(start.copy(x = start.x + 0.5), 0.5, 0.0)
+        r.sit()
+        assertTrue(r.now.seated)
+        assertTrue(r.now.playing)
+        assertEquals(start, r.pose.value)
+        r.follow(start.copy(x = start.x + 0.2), 0.2, 0.0)
+        r.stand()
+        assertFalse(r.now.seated)
+        assertFalse(r.now.playing)
+        assertEquals(start.x + 0.2, r.pose.value.x)
+        assertEquals(Page.TRIP, r.now.page)
+    }
+
+    @Test
+    fun `every way out of a trip also gets out of the chair`() = rehearse { r ->
+        val i = r.trip("Door to Bed")
+        for (leave in listOf<(Rehearsal) -> Unit>({ it.back() }, { it.askForAdvice() })) {
+            r.select(i)
+            r.sit()
+            leave(r)
+            advanceUntilIdle()
+            assertFalse(r.now.seated)
+            assertTrue(r.now.touching.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a chair that halts touches the things the card says it is stuck between`() = rehearse { r ->
+        r.select(r.trip("Door to Bed"))
+        val result = r.now.result!!
+        assertEquals(Verdict.STUCK, result.verdict)
+        r.follow(result.drive!!.poses[result.stopsAt!!], 0.0, 0.0)
+        r.arrive()
+        assertFalse(r.now.playing)
+        val touched = r.now.touching.map { it.obstacle.id }.toSet()
+        val stuckOn = result.squeezes.filter { it.verdict == Verdict.STUCK }.flatMap { it.between }.map { it.id }.toSet()
+        assertTrue(touched.intersect(stuckOn).isNotEmpty()) { "Touches $touched, stuck between $stuckOn" }
+        r.select(r.now.selected)
+        assertTrue(r.now.touching.isEmpty())
+    }
+
     private companion object {
         val FLAT = SampleFlat.build()
         val GRIP = Vec2(0.0, -0.55)

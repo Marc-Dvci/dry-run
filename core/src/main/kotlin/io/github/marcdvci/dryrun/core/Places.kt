@@ -13,7 +13,8 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
         val found =
             room.obstacles.mapNotNull { o ->
                 val poses = usable(posesAt(o)).ifEmpty { return@mapNotNull null }
-                Place(o.id, title(o), poses, o.id)
+                val starts = if (o.kind == Kind.DOOR) usable(entering(o.hull)).ifEmpty { poses } else poses
+                Place(o.id, title(o), poses, o.id, starts)
             } +
                 room.surfaces.mapNotNull { s ->
                     val poses = usable(facing(s.outline, UNDER_A_TABLE)).ifEmpty { return@mapNotNull null }
@@ -72,6 +73,15 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
             gaps.map { g ->
                 val at = p + n * (chair.frontOverhang + g)
                 Pose(at.x, at.z, yawToward(at, p))
+            }
+        }
+
+    /** Just inside a door, with one's back to it. */
+    private fun entering(door: ConvexPolygon): List<Pose> =
+        sides(door, centred = true).flatMap { (p, n) ->
+            listOf(0.05, 0.15, 0.30).map { g ->
+                val at = p + n * (chair.rearOverhang + g)
+                Pose(at.x, at.z, yawToward(p, at))
             }
         }
 
