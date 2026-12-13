@@ -40,6 +40,7 @@ enum class Step {
 /** Everything the windows and the Stage show. The moving chair is kept apart, in [Rehearsal.pose]. */
 data class RehearsalState(
     val step: Step = Step.WELCOME,
+    val real: Boolean = true,
     val chair: Chair = Chair.STANDARD,
     val scan: ScannedRoom? = null,
     val room: Room? = null,
@@ -57,6 +58,9 @@ data class RehearsalState(
 ) {
     val result
         get() = selected?.let(results::getOrNull)
+
+    val removed: List<String>
+        get() = scan?.room?.obstacles.orEmpty().filter { room?.get(it.id) == null }.map { it.id }
 
     /** Furniture that no longer stands where the scan saw it. */
     val moved: List<Pair<String, Vec2>>
@@ -93,15 +97,18 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     fun saw(found: Map<String, Int>) = mutable.update { it.copy(found = found) }
 
-    fun enter(scan: ScannedRoom) {
-        mutable.update { RehearsalState(step = Step.READY, chair = it.chair, scan = scan, room = scan.room, working = true) }
+    /** [real] is false for a flat that is not the one around the person. */
+    fun enter(scan: ScannedRoom, real: Boolean = true) {
+        mutable.update { RehearsalState(step = Step.READY, real = real, chair = it.chair, scan = scan, room = scan.room, working = true) }
         analyse(placeChair = true)
     }
 
     fun leave() {
         analysis?.cancel()
-        mutable.update { RehearsalState(chair = it.chair) }
+        mutable.update { RehearsalState(chair = it.chair, real = it.real) }
     }
+
+    fun rehearseIn(real: Boolean) = mutable.update { it.copy(real = real) }
 
     fun choose(chair: Chair) {
         if (chair == state.value.chair) return
@@ -169,33 +176,36 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         analyse()
     }
 
+    /** Looks for the smallest change that opens the trip on show, or the first one that fails. */
     fun askForAdvice() {
         val s = state.value
         val room = s.room ?: return
-        mutable.update { it.copy(adviceWanted = true, working = true) }
-        scope.launch {
-            val advice = withContext(compute) { Advisor(room, s.chair, s.trips).advise(s.results) }
-            mutable.update { it.copy(advice = advice, working = false) }
-        }
+        val index = s.selected?.takeIf { s.results[it].verdict != Verdict.CLEAR } ?: s.results.indexOfFirst { it.verdict == s.worst }
+        val result = s.results.getOrNull(index) ?: return
+        mutable.update { it.copy(adviceWanted = true, working = true, selected = index, playing = false) }
+        analysis?.cancel()
+        analysis =
+            scope.launch {
+                val advice = withContext(compute) { Advisor(room, s.chair, s.results - result).advise(result) }
+                mutable.update { it.copy(advice = advice, working = false) }
+            }
     }
 
     fun takeAdvice() {
         val change = state.value.advice?.change ?: return
+        val keep = state.value.selected
         mutable.update { s ->
             val room = s.room ?: return@update s
-            s.copy(
-                room = when (change) {
-                    is Change.Move -> room.with(change.after)
-                    is Change.Remove -> room.without(change.obstacle.id)
-                },
-                advice = null,
-                adviceWanted = false,
-            )
+            when (change) {
+                is Change.Move -> s.copy(room = room.with(change.after))
+                is Change.Remove -> s.copy(room = room.without(change.obstacle.id))
+                is Change.OtherChair -> s.copy(chair = change.chair)
+            }
         }
-        analyse()
+        analyse(select = keep, show = true)
     }
 
-    private fun analyse(placeChair: Boolean = false, select: Int? = state.value.selected) {
+    private fun analyse(placeChair: Boolean = false, select: Int? = state.value.selected, show: Boolean = false) {
         analysis?.cancel()
         mutable.update { it.copy(working = true, playing = false, adviceWanted = false, advice = null) }
         analysis =
@@ -226,6 +236,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
                 mutable.update {
                     it.copy(reach = reach, working = false, selected = select?.takeIf { i -> i in results.indices })
                 }
+                if (show) select(select)
             }
     }
 

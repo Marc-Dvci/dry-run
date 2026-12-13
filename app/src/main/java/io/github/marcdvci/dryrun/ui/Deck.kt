@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,7 +75,7 @@ private fun Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Un
         if (state.advice == null && !state.adviceWanted && state.results.any { it.verdict != Verdict.CLEAR }) {
             Button(onClick = rehearsal::askForAdvice) { Text("What should I move?") }
         }
-        if (state.moved.isNotEmpty()) Button(onClick = rehearsal::putBack) { Text("Put everything back") }
+        if (state.moved.isNotEmpty() || state.removed.isNotEmpty()) Button(onClick = rehearsal::putBack) { Text("Put everything back") }
         Button(onClick = onLeave) { Text("Finish") }
     }
 }
@@ -95,7 +98,7 @@ private fun Chairs(current: Chair, choose: (Chair) -> Unit) {
         for (c in Chair.ALL) {
             val on = c.id == current.id
             Box(
-                Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) Look.Paper else Color(0x22F4F7F8)).clickable { choose(c) }.padding(horizontal = 18.dp, vertical = 10.dp)
+                Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) Look.Paper else Color(0x22F4F7F8)).semantics(mergeDescendants = true) { contentDescription = c.name + " chair" }.clickable(role = Role.Button) { choose(c) }.padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Text(c.name, color = if (on) Look.Ink else Look.Paper, fontSize = 19.sp, fontWeight = FontWeight.Medium)
             }
@@ -106,7 +109,7 @@ private fun Chairs(current: Chair, choose: (Chair) -> Unit) {
 @Composable
 private fun TripRow(name: String, result: TripResult?, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (selected) Color(0x33F4F7F8) else Color.Transparent).clickable(enabled = result != null, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (selected) Color(0x33F4F7F8) else Color.Transparent).semantics(mergeDescendants = true) { contentDescription = name + (result?.let { ", " + Look.word(it.verdict).lowercase() } ?: "") }.clickable(enabled = result != null, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (result != null) Mark(result.verdict) else Box(Modifier.size(26.dp))
@@ -131,10 +134,11 @@ private fun AdviceCard(state: RehearsalState, rehearsal: Rehearsal) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             state.working -> Body("Trying every way to slide the furniture…")
-            advice == null -> Body("No single move opens these trips. Try the chair that is narrower, or slide two things yourself.")
+            advice == null -> Body("No single change opens this trip. Slide a few things yourself: the pink ones move.")
             else -> {
                 val toward = (advice.change as? Change.Move)?.let { state.room?.let { r -> neighbour(r, it) } }
                 Text(Words.change(advice.change, toward), color = Look.Moved, fontSize = 23.sp, fontWeight = FontWeight.Medium)
+                Body("${advice.trip.name}: ${Look.word(advice.after.verdict).lowercase()}.")
                 Button(onClick = rehearsal::takeAdvice) { Text("Try it") }
             }
         }

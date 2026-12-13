@@ -2,6 +2,7 @@ package io.github.marcdvci.dryrun.ui
 
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.core.Chair
+import io.github.marcdvci.dryrun.core.Kind
 import io.github.marcdvci.dryrun.core.Obstacle
 import io.github.marcdvci.dryrun.core.Squeeze
 import io.github.marcdvci.dryrun.core.Vec2
@@ -24,9 +25,10 @@ object Words {
     }
 
     fun between(s: Squeeze): String =
-        when (s.between.size) {
-            0 -> "Here"
-            1 -> "Beside the ${s.between[0].name}"
+        when {
+            s.between.isEmpty() -> "Here"
+            s.opening != null && s.between.all { it.kind == Kind.WALL } -> "In the doorway"
+            s.between.size == 1 -> "Beside the ${s.between[0].name}"
             else -> "Between the ${s.between[0].name} and the ${s.between[1].name}"
         }
 
@@ -34,7 +36,8 @@ object Words {
     fun change(c: Change, toward: Obstacle?): String =
         when (c) {
             is Change.Move -> "Slide the ${c.obstacle.name} ${cmUp(c.distance)} cm" + (toward?.let { " toward the ${it.name}" } ?: "")
-            is Change.Remove -> "Take the ${c.obstacle.name} out of the room"
+            is Change.Remove -> "Take the ${c.obstacle.name} away"
+            is Change.OtherChair -> "The ${c.chair.name.lowercase()} chair gets through"
         }
 
     fun chair(c: Chair) = "${cm(c.width)} cm wide, ${cm(c.length)} cm long"

@@ -54,11 +54,13 @@ class RehearsalScene {
         }
     }
 
-    fun furnish(scan: ScannedRoom) {
+    fun furnish(scan: ScannedRoom, real: Boolean) {
         miniature?.root?.destroy(true)
         floor.transform.setPosition(Vector3(0f, scan.floorHeight.toFloat(), 0f))
         val model = Miniature(scan)
-        stand.transform.setPosition(Vector3(STAND_ASIDE, (scan.floorHeight + STAND_HEIGHT).toFloat(), STAND_AHEAD))
+        // Above the real floor, or above the one the person stands on when the flat is not theirs.
+        val ground = if (real) scan.floorHeight else 0.0
+        stand.transform.setPosition(Vector3(STAND_ASIDE, (ground + STAND_HEIGHT).toFloat(), STAND_AHEAD))
         stand.transform.setEulerAngles(EulerAngles(STAND_TILT, 0f, 0f))
         model.root.transform.setPosition((model.centre * -model.scale).at(0.0))
         stand.addChild(model.root)
@@ -92,7 +94,9 @@ class RehearsalScene {
     }
 
     fun update(state: RehearsalState) {
-        drawing.update(state, showReach = false)
+        // The sample flat is not the room around the person: only its miniature is shown.
+        floor.enabled = state.real
+        if (state.real) drawing.update(state, showReach = false)
         miniature?.drawing?.update(state, showReach = true)
         state.room?.let { miniature?.update(it) }
         val marks = state.marks()
@@ -133,7 +137,7 @@ class RehearsalScene {
     }
 
     private companion object {
-        const val STAND_HEIGHT = 1.12
+        const val STAND_HEIGHT = 1.16
         const val STAND_AHEAD = -1.05f
         const val STAND_ASIDE = 0.12f
 

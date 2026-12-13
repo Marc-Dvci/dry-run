@@ -121,7 +121,7 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
         val inner = line.indices.filter { !near(line[it], line.first(), AT_A_PLACE) && !near(line[it], line.last(), AT_A_PLACE) }
         val at = inner.minByOrNull { map.sample(line[it]) } ?: return emptyList()
         val refined = widestNear(line, at) + FINE_SLACK
-        if (verdictFor(refined) != Verdict.STUCK) return emptyList()
+        if (refined > -CERTAIN) return emptyList()
         return listOf(describe(line[at]).copy(verdict = Verdict.STUCK, clearance = refined, opening = null, needed = chair.sideMargin))
     }
 
@@ -236,6 +236,9 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
         const val TOUCH = 0.004
         const val OPPOSITE = 0.90
         const val NEARBY = 0.15
+
+        /** A turn is called impossible only when it fails by more than the fine grid can be wrong. */
+        const val CERTAIN = 0.02
         const val WINDOW = 0.8
         const val FINE_CELL = 0.02
         const val FINE_HEADINGS = 120

@@ -143,6 +143,25 @@ class MeshSketch {
         }
     }
 
+    /** A solid block on the floor. A line, such as a scanned wall surface, is given [thickness]. */
+    fun block(shape: ConvexPolygon, height: Double, thickness: Double) {
+        val p = shape.points
+        val solid =
+            if (p.size > 2) p
+            else {
+                val side = (p.last() - p.first()).normalized().let { Vec2(-it.z, it.x) } * (thickness / 2)
+                val over = (p.last() - p.first()).normalized() * (thickness / 2)
+                ConvexPolygon.of(p.first() - over + side, p.first() - over - side, p.last() + over + side, p.last() + over - side).points
+            }
+        flat(solid, height)
+        for (i in solid.indices) {
+            val a = solid[i]
+            val b = solid[(i + 1) % solid.size]
+            triangle(a.at(0.0), a.at(height), b.at(height))
+            triangle(a.at(0.0), b.at(height), b.at(0.0))
+        }
+    }
+
     fun build(name: String): MeshResource? {
         if (isEmpty) return null
         val model = MeshModel(positions, indices, normals)

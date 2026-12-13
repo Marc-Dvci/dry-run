@@ -34,8 +34,13 @@ class Miniature(private val scan: ScannedRoom) {
         slab()
         for (o in room.obstacles) {
             val sketch = MeshSketch()
-            val ceiling = if (o.isFurniture() && o.movable) FURNITURE_CUT else WALL_CUT
-            for (p in scan.pieces[o.id].orEmpty()) sketch.scan(p, scan.floorHeight, ceiling)
+            if (o.kind == Kind.WALL) {
+                // A scanned wall is only a surface: draw what the engine made of it, low enough to look over.
+                for (s in o.slabs.filter { it.bottom < WALL_HEIGHT }) for (p in s.parts) sketch.block(p, WALL_HEIGHT, WALL_THICKNESS)
+            } else {
+                val ceiling = if (o.isFurniture()) FURNITURE_CUT else WALL_HEIGHT
+                for (p in scan.pieces[o.id].orEmpty()) sketch.scan(p, scan.floorHeight, ceiling)
+            }
             val mesh = sketch.build(o.id) ?: continue
             val entity = ModelEntity(mesh, Palette.clay(tint(o)))
             entity.setName(o.id)
@@ -105,9 +110,10 @@ class Miniature(private val scan: ScannedRoom) {
 
     private companion object {
         const val WIDEST = 0.95
-        const val DEEPEST = 0.62
-        const val WALL_CUT = 1.05
-        const val FURNITURE_CUT = 1.45
+        const val DEEPEST = 0.56
+        const val WALL_HEIGHT = 0.42
+        const val WALL_THICKNESS = 0.07
+        const val FURNITURE_CUT = 1.20
         const val THICKNESS = 0.18
         const val FLOOR = "#CBD3D6"
     }

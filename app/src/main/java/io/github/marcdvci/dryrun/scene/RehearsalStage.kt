@@ -31,6 +31,7 @@ import com.pico.spatial.ui.platform.containers.openWindowContainer
 import io.github.marcdvci.dryrun.DryRunApplication
 import io.github.marcdvci.dryrun.HOME
 import io.github.marcdvci.dryrun.core.Pose
+import io.github.marcdvci.dryrun.core.SampleFlat
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.wrapAngle
 import io.github.marcdvci.dryrun.sense.RoomScanner
@@ -39,7 +40,9 @@ import io.github.marcdvci.dryrun.state.Step
 import io.github.marcdvci.dryrun.state.marks
 import io.github.marcdvci.dryrun.ui.Deck
 import io.github.marcdvci.dryrun.ui.SqueezeLabel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The rehearsal in the real room. A miniature of the room stands in front of the person; its toy chair and
@@ -59,8 +62,10 @@ fun RehearsalStage() {
     DisposableEffect(Unit) {
         val scanner = RoomScanner()
         scene.scanner = scanner
-        rehearsal.look()
-        scanner.start()
+        if (rehearsal.state.value.real) {
+            rehearsal.look()
+            scanner.start()
+        }
         onDispose {
             scanner.stop()
             rehearsal.onRoll = {}
@@ -70,11 +75,15 @@ fun RehearsalStage() {
     }
 
     LaunchedEffect(Unit) {
-        val room = scene.scanner?.room(rehearsal::saw)
-        if (room != null) rehearsal.enter(room)
+        val room =
+            if (rehearsal.state.value.real) scene.scanner?.room(rehearsal::saw)
+            else withContext(Dispatchers.Default) { SampleFlat.build() }
+        // Without a scan there is still something to rehearse in.
+        val real = rehearsal.state.value.real && room != null
+        rehearsal.enter(room ?: withContext(Dispatchers.Default) { SampleFlat.build() }, real)
     }
 
-    LaunchedEffect(state.scan, content != null) { if (content != null) state.scan?.let { scene.furnish(it) } }
+    LaunchedEffect(state.scan, content != null) { if (content != null) state.scan?.let { scene.furnish(it, state.real) } }
     LaunchedEffect(state.chair, state.scan) {
         if (state.scan == null) return@LaunchedEffect
         scene.seat(state.chair)
