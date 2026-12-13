@@ -1,6 +1,6 @@
 package io.github.marcdvci.dryrun.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,18 +20,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.SpatialSoundEffect
+import io.github.marcdvci.dryrun.R
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.text.Words
 import io.github.marcdvci.dryrun.text.neighbour
@@ -93,9 +91,13 @@ private fun ColumnScope.Chairs(state: RehearsalState, rehearsal: Rehearsal) {
         for (c in Chair.ALL) {
             Tile(c.name + " chair, " + Words.chair(c), { rehearsal.choose(c) }, Modifier.weight(1f).height(360.dp), selected = c.id == state.chair.id) {
                 val ink = if (c.id == state.chair.id) Look.Ink else Look.Paper
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Footprint(c, ink)
-                    Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Image(
+                        painterResource(PICTURES.getValue(c.id)),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxWidth().height(200.dp),
+                        contentScale = ContentScale.Fit,
+                    )
                     Text(c.name, color = ink, fontSize = 31.sp, fontWeight = FontWeight.SemiBold)
                     Text("${cm(c.width)} × ${cm(c.length)} cm", color = ink.copy(alpha = 0.72f), fontSize = 24.sp)
                 }
@@ -105,30 +107,8 @@ private fun ColumnScope.Chairs(state: RehearsalState, rehearsal: Rehearsal) {
     Quiet(Chair.ALL.first { it.id == state.chair.id }.description + ".")
 }
 
-/** The chair seen from above, to scale and pointing left: one glance shows which is widest and which is longest. */
-@Composable
-private fun Footprint(c: Chair, ink: Color) {
-    Canvas(Modifier.size(width = 230.dp, height = 150.dp)) {
-        val metre = size.width / 1.25f
-        val mid = Offset(size.width / 2 + ((c.length / 2 - c.rearOverhang) * metre).toFloat(), size.height / 2)
-        // The chair's frame has its forward along -z: draw z to the right and x downward.
-        fun at(x: Double, z: Double) = Offset(mid.x + (z * metre).toFloat(), mid.y + (x * metre).toFloat())
-        val outline = c.outline.points
-        val path = Path().apply {
-            moveTo(at(outline[0].x, outline[0].z).x, at(outline[0].x, outline[0].z).y)
-            for (p in outline.drop(1)) at(p.x, p.z).let { lineTo(it.x, it.y) }
-            close()
-        }
-        drawPath(path, ink.copy(alpha = 0.16f))
-        drawPath(path, ink, style = Stroke(4f))
-        val wheel = (c.wheelRadius * 2 * metre).toFloat()
-        val tyre = 0.035f * metre
-        for (side in listOf(-1.0, 1.0)) {
-            val hub = at(side * (c.width / 2 - 0.02), 0.0)
-            drawRoundRect(ink, Offset(hub.x - wheel / 2, hub.y - tyre / 2), Size(wheel, tyre), CornerRadius(tyre / 2, tyre / 2))
-        }
-    }
-}
+/** Each chair rendered from the model the rehearsal uses, all from the same camera, so their sizes compare. */
+private val PICTURES = mapOf("standard" to R.drawable.chair_standard, "transit" to R.drawable.chair_transit, "powered" to R.drawable.chair_powered)
 
 @Composable
 private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
@@ -267,7 +247,7 @@ private fun ColumnScope.Fix(state: RehearsalState, rehearsal: Rehearsal) {
         }
         advice == null -> {
             Headline("No single change opens this trip")
-            Body("Slide the pink pieces on the model by hand: every trip is driven again when you let go.")
+            Body("Slide furniture on the model by hand: every trip is driven again when you let go.")
             Actions { Pill("Back", rehearsal::back, primary = false) }
         }
         else -> {
@@ -291,7 +271,7 @@ private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
     val moves = state.moves
     Overline("Moving list · ${state.chair.name} chair")
     Headline("Before the chair arrives")
-    if (moves.isEmpty()) Body("Nothing to move yet. Find a fix for a trip, or slide a pink piece on the model.")
+    if (moves.isEmpty()) Body("Nothing to move yet. Find a fix for a trip, or slide furniture on the model by hand.")
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         moves.forEachIndexed { n, change ->
             val toward = (change as? Change.Move)?.let { m -> state.room?.let { neighbour(it, m) } }
