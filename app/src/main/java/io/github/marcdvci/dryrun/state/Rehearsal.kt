@@ -291,13 +291,13 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             }
     }
 
-    /** An open spot near the person, so the chair appears where they can see it. */
+    /** An open spot ahead and to the right of the person: in view, and not between them and the model. */
     private fun startingPose(places: List<Place>, map: ClearanceMap): Pose? =
         (0 until map.size step 37)
             .asSequence()
             .filter { map[it] > 0.12 }
             .map(map::pose)
-            .minByOrNull { it.position.distanceTo(Vec2(0.2, -1.6)) }
+            .minByOrNull { it.position.distanceTo(Vec2(1.3, -2.5)) }
             ?: places.firstOrNull()?.poses?.firstOrNull()
 }
 

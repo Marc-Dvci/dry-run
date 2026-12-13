@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -52,10 +53,11 @@ object Kit {
     val Line = Color(0x33F4F7F8)
 }
 
+/** A card of fixed size: the question at the top, the way on pinned to the foot, whatever the page. */
 @Composable
-fun Card(width: Dp, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun Card(width: Dp, height: Dp, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.width(width).clip(RoundedCornerShape(Kit.Corner)).background(Kit.Ground).padding(horizontal = 48.dp, vertical = 42.dp),
+        modifier.size(width, height).clip(RoundedCornerShape(Kit.Corner)).background(Kit.Ground).padding(horizontal = 48.dp, vertical = 42.dp),
         verticalArrangement = Arrangement.spacedBy(Kit.Gap),
         content = content,
     )
@@ -101,8 +103,10 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, prima
 
 /** A row of buttons at the foot of a card: the way back on the left, the way on at the right. */
 @Composable
-fun Actions(content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+fun ColumnScope.Actions(content: @Composable RowScope.() -> Unit) {
+    Spacer(Modifier.weight(1f))
+    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+}
 
 /**
  * A large choice. It lifts toward the eye when looked at, clicks when chosen, and is filled when it is the
@@ -116,6 +120,7 @@ fun Tile(
     selected: Boolean = false,
     enabled: Boolean = true,
     accent: Color? = null,
+    padding: PaddingValues = PaddingValues(horizontal = 30.dp, vertical = 26.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val player = LocalAudioEffectPlayer.current
@@ -136,7 +141,7 @@ fun Tile(
                 role = Role.Button
                 if (selected) this.selected = true
             }
-            .padding(horizontal = 30.dp, vertical = 26.dp),
+            .padding(padding),
         content = content,
     )
 }

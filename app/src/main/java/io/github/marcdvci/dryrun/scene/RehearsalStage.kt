@@ -38,6 +38,7 @@ import io.github.marcdvci.dryrun.sense.RoomScanner
 import io.github.marcdvci.dryrun.state.MAX_MARKS
 import io.github.marcdvci.dryrun.state.Step
 import io.github.marcdvci.dryrun.state.marks
+import io.github.marcdvci.dryrun.ui.CARD_HEIGHT
 import io.github.marcdvci.dryrun.ui.CARD_WIDTH
 import io.github.marcdvci.dryrun.ui.Deck
 import io.github.marcdvci.dryrun.ui.SqueezeLabel
@@ -56,7 +57,8 @@ fun RehearsalStage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scene = remember { RehearsalScene() }
-    val deckSize = panelSize(CARD_WIDTH.dp, Dp.Unspecified)
+    // One size for every question: a panel keeps the size of whatever it showed first.
+    val deckSize = panelSize(CARD_WIDTH.dp, CARD_HEIGHT.dp)
     val labelSize = panelSize(Dp.Unspecified, Dp.Unspecified)
     var content by remember { mutableStateOf<SpatialViewContent?>(null) }
 

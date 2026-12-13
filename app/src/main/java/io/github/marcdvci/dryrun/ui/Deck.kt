@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,13 +47,16 @@ import io.github.marcdvci.dryrun.state.Step
 /** The width of the cue card, in dp. At its distance it covers about a third of the view. */
 const val CARD_WIDTH = 980
 
+/** Room for the longest question: six trips and a row of buttons. */
+const val CARD_HEIGHT = 700
+
 /**
  * The cue card above the miniature. It asks one thing at a time: which chair, which trip, which fix, and
  * finally what to move before the chair arrives.
  */
 @Composable
 fun Deck(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
-    Card(CARD_WIDTH.dp) {
+    Card(CARD_WIDTH.dp, CARD_HEIGHT.dp) {
         when {
             state.step != Step.READY -> Looking(state)
             state.page == Page.CHAIR -> Chairs(state, rehearsal)
@@ -64,7 +69,7 @@ fun Deck(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
 }
 
 @Composable
-private fun Looking(state: RehearsalState) {
+private fun ColumnScope.Looking(state: RehearsalState) {
     Overline("The room")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         CircularProgressIndicator(Modifier.size(56.dp))
@@ -79,12 +84,12 @@ private val NAMED =
     linkedMapOf("SOFA" to "sofa", "BED" to "bed", "TABLE" to "table", "CHAIR" to "chair", "CABINET" to "cabinet", "DOOR" to "door", "WINDOW" to "window", "PLANT" to "plant")
 
 @Composable
-private fun Chairs(state: RehearsalState, rehearsal: Rehearsal) {
+private fun ColumnScope.Chairs(state: RehearsalState, rehearsal: Rehearsal) {
     Overline(if (state.real) "Your room is ready" else "Sample flat")
     Headline("Which chair is coming home?")
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         for (c in Chair.ALL) {
-            Tile(c.name + " chair, " + Words.chair(c), { rehearsal.choose(c) }, Modifier.weight(1f).height(300.dp), selected = c.id == state.chair.id) {
+            Tile(c.name + " chair, " + Words.chair(c), { rehearsal.choose(c) }, Modifier.weight(1f).height(360.dp), selected = c.id == state.chair.id) {
                 val ink = if (c.id == state.chair.id) Look.Ink else Look.Paper
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Footprint(c, ink)
@@ -101,7 +106,7 @@ private fun Chairs(state: RehearsalState, rehearsal: Rehearsal) {
 /** The chair seen from above, to scale and pointing left: one glance shows which is widest and which is longest. */
 @Composable
 private fun Footprint(c: Chair, ink: Color) {
-    Canvas(Modifier.size(width = 170.dp, height = 112.dp)) {
+    Canvas(Modifier.size(width = 230.dp, height = 150.dp)) {
         val metre = size.width / 1.25f
         val mid = Offset(size.width / 2 + ((c.length / 2 - c.rearOverhang) * metre).toFloat(), size.height / 2)
         // The chair's frame has its forward along -z: draw z to the right and x downward.
@@ -124,8 +129,8 @@ private fun Footprint(c: Chair, ink: Color) {
 }
 
 @Composable
-private fun Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
-    Overline("${state.chair.name} chair · ${state.trips.size} trips of the day")
+private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
+    Overline("${state.chair.name} chair · " + if (state.trips.size == 1) "1 trip of the day" else "${state.trips.size} trips of the day")
     Headline(headline(state))
     val rows = state.trips.indices.chunked(2)
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -136,6 +141,7 @@ private fun Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Un
             }
         }
     }
+    if (rows.size <= 2) Key()
     val moves = state.moves.size
     Actions {
         Pill("Change chair", rehearsal::back, primary = false)
@@ -149,7 +155,7 @@ private fun Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Un
 private fun TripTile(state: RehearsalState, i: Int, rehearsal: Rehearsal, modifier: Modifier) {
     val trip = state.trips[i]
     val result = state.results.getOrNull(i)
-    Tile(trip.name + (result?.let { ", " + Look.word(it.verdict).lowercase() } ?: ""), { rehearsal.select(i) }, modifier.height(112.dp), enabled = result != null) {
+    Tile(trip.name + (result?.let { ", " + Look.word(it.verdict).lowercase() } ?: ""), { rehearsal.select(i) }, modifier.height(100.dp), enabled = result != null, padding = PaddingValues(horizontal = 26.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             if (result != null) Mark(result.verdict, 40.dp) else CircularProgressIndicator(Modifier.size(40.dp))
             Column(Modifier.weight(1f)) {
@@ -157,6 +163,24 @@ private fun TripTile(state: RehearsalState, i: Int, rehearsal: Rehearsal, modifi
                 Text(result?.let { Look.word(it.verdict) } ?: "Trying…", color = result?.let { Look.of(it.verdict) } ?: Look.Quiet, fontSize = 22.sp)
             }
         }
+    }
+}
+
+/** What the tape on the floor means. Every verdict has a shape as well as a colour. */
+@Composable
+private fun Key() {
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (v in Verdict.entries) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Mark(v, 30.dp)
+                Quiet(Look.word(v))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 30.dp, height = 8.dp).background(Look.Moved))
+            Quiet("Moved")
+        }
+        Quiet("Tap a trip to watch it.")
     }
 }
 
@@ -173,7 +197,7 @@ private fun headline(state: RehearsalState): String {
 }
 
 @Composable
-private fun TripPage(state: RehearsalState, rehearsal: Rehearsal) {
+private fun ColumnScope.TripPage(state: RehearsalState, rehearsal: Rehearsal) {
     val i = state.selected ?: return
     val trip = state.trips.getOrNull(i) ?: return
     val result = state.results.getOrNull(i)
@@ -226,7 +250,7 @@ private fun Finding(result: TripResult, chair: Chair) {
 }
 
 @Composable
-private fun Fix(state: RehearsalState, rehearsal: Rehearsal) {
+private fun ColumnScope.Fix(state: RehearsalState, rehearsal: Rehearsal) {
     val trip = state.selected?.let(state.trips::getOrNull)
     val advice = state.advice
     Overline("A fix" + (trip?.let { " for " + it.name } ?: ""))
@@ -261,7 +285,7 @@ private fun Fix(state: RehearsalState, rehearsal: Rehearsal) {
 }
 
 @Composable
-private fun Moves(state: RehearsalState, rehearsal: Rehearsal) {
+private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
     val moves = state.moves
     Overline("Moving list · ${state.chair.name} chair")
     Headline("Before the chair arrives")

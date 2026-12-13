@@ -62,9 +62,9 @@ class RehearsalScene {
         miniature?.root?.destroy(true)
         floor.transform.setPosition(Vector3(0f, scan.floorHeight.toFloat(), 0f))
         val model = Miniature(scan)
-        // Above the real floor, or above the one the person stands on when the flat is not theirs.
-        val ground = if (real) scan.floorHeight else 0.0
-        stand.transform.setPosition(Vector3(STAND_ASIDE, (ground + STAND_HEIGHT).toFloat(), STAND_AHEAD))
+        // Measured from where the person stands, not from the scanned floor: a scan can find its biggest floor on a
+        // raised platform (40 cm up in the emulator's bedroom), and the model must stay at the same height in hand.
+        stand.transform.setPosition(Vector3(STAND_ASIDE, STAND_HEIGHT.toFloat(), STAND_AHEAD))
         stand.transform.setEulerAngles(EulerAngles(STAND_TILT, 0f, 0f))
         model.root.transform.setPosition((model.centre * -model.scale).at(0.0))
         stand.addChild(model.root)
@@ -159,8 +159,11 @@ class RehearsalScene {
         const val STAND_TILT = 24f
         const val LABEL_LIFT = 0.42
 
-        /** The foot of the cue card: clear of the far edge of the miniature, which the tilt raises to 1.27 m. */
-        const val CARD_FOOT = 1.36f
+        /**
+         * The foot of the cue card. The tilt raises the far edge of the miniature to 1.27 m and its tallest pieces to
+         * about 1.40 m; seen from standing eyes, the card clears them from 1.42 m.
+         */
+        const val CARD_FOOT = 1.42f
         const val CARD_AHEAD = -1.52f
         const val CARD_SCALE = 1.9f
     }

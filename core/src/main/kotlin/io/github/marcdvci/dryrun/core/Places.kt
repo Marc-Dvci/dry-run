@@ -129,7 +129,10 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
                 if (view != null && bed == null) (table ?: rest)?.let { add(Trip(it, view)) }
                 if (doors.size > 1) add(Trip(doors[0], doors[1]))
                 if (isEmpty() && places.size > 1) add(Trip(places[0], places[1]))
-            }
+            }.take(MOST_TRIPS)
         }
+
+        /** The day is kept to six trips, most important first: what one card can show at a glance. */
+        const val MOST_TRIPS = 6
     }
 }
