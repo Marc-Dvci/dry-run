@@ -8,7 +8,8 @@ enum class Kind(val label: String, val movable: Boolean) {
     WALL("wall", false),
     FLOOR_EDGE("edge of the floor", false),
     STEP("step", false),
-    DOOR_FRAME("door frame", false),
+    DOOR("door", false),
+    WINDOW("window", false),
     COLUMN("column", false),
     STAIRS("stairs", false),
     BED("bed", true),
@@ -29,41 +30,95 @@ enum class Kind(val label: String, val movable: Boolean) {
     OTHER("object", true),
 }
 
-/**
- * Something that stands on the floor, seen from above. [bottom] and [top] are heights over the floor; a
- * table top has a [bottom] above the knees, so the front of a chair can slide under it.
- */
-data class Obstacle(
-    val id: String,
-    val kind: Kind,
-    val outline: List<Vec2>,
-    val bottom: Double,
-    val top: Double,
-    val name: String = kind.label,
-    val movable: Boolean = kind.movable,
-) {
+/** A layer of an obstacle: its outline seen from above between two heights over the floor. */
+data class Slab(val outline: List<Vec2>, val bottom: Double, val top: Double) {
     init {
-        require(outline.isNotEmpty()) { "Obstacle $id has no outline" }
-        require(top > bottom) { "Obstacle $id has no height" }
+        require(outline.isNotEmpty()) { "A slab needs an outline" }
+        require(top > bottom) { "A slab needs a height" }
     }
 
     val parts: List<ConvexPolygon> by lazy { convexParts(outline) }
 
-    val centre: Vec2 by lazy { outline.reduce { a, b -> a + b } * (1.0 / outline.size) }
+    fun sharesHeightWith(bottom: Double, top: Double) = this.bottom < top && bottom < this.top
 
-    fun moved(by: Vec2) = copy(outline = outline.map { it + by })
+    inline fun map(move: (Vec2) -> Vec2) = copy(outline = outline.map(move))
+}
 
-    fun turned(yaw: Double) = centre.let { c -> copy(outline = outline.map { (it - c).rotated(yaw) + c }) }
+/**
+ * Something that stands on the floor. It is kept as layers, because what stops the wheels is not what stops
+ * the armrests: a table may be a thin leg near the floor and a wide top above the knees.
+ */
+data class Obstacle(
+    val id: String,
+    val kind: Kind,
+    val slabs: List<Slab>,
+    val name: String = kind.label,
+    val movable: Boolean = kind.movable,
+) {
+    constructor(
+        id: String,
+        kind: Kind,
+        outline: List<Vec2>,
+        bottom: Double,
+        top: Double,
+        name: String = kind.label,
+        movable: Boolean = kind.movable,
+    ) : this(id, kind, listOf(Slab(outline, bottom, top)), name, movable)
 
-    /** Gap to another obstacle, ignoring pairs that never share a height. */
+    init {
+        require(slabs.isNotEmpty()) { "Obstacle $id has no shape" }
+    }
+
+    val top = slabs.maxOf { it.top }
+
+    /**
+     * The way a seat faces: from its backrest, the part above the knees, toward its seat. Null when
+     * the shape does not tell.
+     */
+    val front: Vec2? by lazy {
+        val high = slabs.filter { it.bottom >= Chair.KNEE_HEIGHT - 0.01 }.flatMap { it.outline }
+        val low = slabs.filter { it.bottom < Chair.KNEE_HEIGHT - 0.01 }.flatMap { it.outline }
+        if (high.isEmpty() || low.isEmpty()) return@lazy null
+        fun middle(p: List<Vec2>) = ConvexPolygon.of(p).let { h -> h.points.reduce { a, b -> a + b } * (1.0 / h.points.size) }
+        val d = weighted(slabs.filter { it.bottom >= Chair.KNEE_HEIGHT - 0.01 })?.let { middle(low) - it } ?: return@lazy null
+        if (d.length() < 0.04) null else d.normalized()
+    }
+
+    private fun weighted(layers: List<Slab>): Vec2? {
+        var sum = Vec2.ZERO
+        var area = 0.0
+        for (p in layers.flatMap { it.parts }) {
+            sum += p.centre * p.area()
+            area += p.area()
+        }
+        return if (area < 1e-6) null else sum * (1 / area)
+    }
+
+    /** The hull of everything, for drawing and for choosing places around it. */
+    val hull: ConvexPolygon by lazy { ConvexPolygon.of(slabs.flatMap { it.outline }) }
+
+    val centre: Vec2 by lazy { Vec2((hull.minX + hull.maxX) / 2, (hull.minZ + hull.maxZ) / 2) }
+
+    fun moved(by: Vec2) = copy(slabs = slabs.map { s -> s.map { it + by } })
+
+    fun turned(yaw: Double) = centre.let { c -> copy(slabs = slabs.map { s -> s.map { (it - c).rotated(yaw) + c } }) }
+
+    /** Gap to another obstacle, ignoring layers that never share a height. */
     fun gapTo(other: Obstacle): Double {
-        if (bottom >= other.top || other.bottom >= top) return Double.MAX_VALUE
-        return parts.minOf { a -> other.parts.minOf { b -> gap(a, b) } }
+        var best = Double.MAX_VALUE
+        for (a in slabs) for (b in other.slabs) {
+            if (!a.sharesHeightWith(b.bottom, b.top)) continue
+            for (p in a.parts) for (q in b.parts) best = min(best, gap(p, q))
+        }
+        return best
     }
 }
 
 /** A named place a person goes to: beside the bed, at the table, through the door. */
 data class Place(val id: String, val name: String, val poses: List<Pose>, val obstacleId: String? = null)
+
+/** A table top that is not an obstacle of its own. */
+data class Surface(val id: String, val name: String, val outline: ConvexPolygon, val height: Double)
 
 /** One level of floor and everything that stands on it. */
 data class Room(
@@ -71,6 +126,7 @@ data class Room(
     val floor: List<Vec2>,
     val obstacles: List<Obstacle>,
     val places: List<Place> = emptyList(),
+    val surfaces: List<Surface> = emptyList(),
 ) {
     init {
         require(floor.size >= 3) { "The floor needs at least three corners" }
@@ -104,7 +160,7 @@ data class Room(
 
     /** Whether [obstacle] could stand here: on the floor and not inside another thing. */
     fun accepts(obstacle: Obstacle, tolerance: Double = 0.01): Boolean {
-        if (obstacle.outline.any { !pointInOutline(it, floor) && distanceToOutline(it, floor) > tolerance }) return false
+        if (obstacle.hull.points.any { !pointInOutline(it, floor) && distanceToOutline(it, floor) > tolerance }) return false
         return obstacles.none { other ->
             other.id != obstacle.id && other.kind != Kind.RUG && obstacle.gapTo(other) < -tolerance
         }
@@ -122,9 +178,11 @@ fun distanceToOutline(p: Vec2, outline: List<Vec2>): Double =
 fun clearance(chair: Chair, pose: Pose, obstacle: Obstacle): Double {
     var best = Double.MAX_VALUE
     for (part in chair.parts) {
-        if (part.bottom >= obstacle.top || obstacle.bottom >= part.top || obstacle.top <= chair.climb) continue
         val placed = part.outline.at(pose)
-        for (o in obstacle.parts) best = min(best, gap(o, placed))
+        for (slab in obstacle.slabs) {
+            if (slab.top <= chair.climb || !slab.sharesHeightWith(part.bottom, part.top)) continue
+            for (o in slab.parts) best = min(best, gap(o, placed))
+        }
     }
     return best
 }
@@ -152,7 +210,7 @@ private fun directionTo(chair: Chair, pose: Pose, obstacle: Obstacle): Vec2 {
     val placed = chair.outline.at(pose)
     var best = Double.MAX_VALUE
     var direction = Vec2.ZERO
-    for (part in obstacle.parts) {
+    for (part in obstacle.slabs.filter { it.top > chair.climb }.flatMap { it.parts }) {
         // The shortest way to separate (or join) two convex shapes runs from the origin to the
         // nearest edge of their configuration obstacle.
         val c = configurationObstacle(part, placed)

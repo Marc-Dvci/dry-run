@@ -100,12 +100,13 @@ private constructor(
     }
 
     private fun stamp(o: Obstacle) {
-        if (o.top <= chair.climb) return
         for (part in chair.parts) {
-            if (part.bottom >= o.top || o.bottom >= part.top) continue
-            for (h in 0 until headings) {
+            val fixed = o.slabs.filter { it.top > chair.climb && it.sharesHeightWith(part.bottom, part.top) }.flatMap { it.parts }
+            if (fixed.isEmpty()) continue
+            // Headings never share a value, so they can be worked out side by side.
+            java.util.stream.IntStream.range(0, headings).parallel().forEach { h ->
                 val turned = part.outline.rotated(h * 2 * PI / headings)
-                for (fixed in o.parts) stamp(configurationObstacle(fixed, turned), h)
+                for (f in fixed) stamp(configurationObstacle(f, turned), h)
             }
         }
     }
@@ -192,8 +193,7 @@ private constructor(
                     for (h in 0 until headings) map.values[map.index(h, ix, iz)] = d
                 }
             }
-            room.edges.forEach(map::stamp)
-            room.obstacles.filter { it.id !in skip }.forEach(map::stamp)
+            map.stamp(Obstacle("all", Kind.OTHER, room.edges.flatMap { it.slabs } + room.obstacles.filter { it.id !in skip }.flatMap { it.slabs }))
             return map
         }
     }

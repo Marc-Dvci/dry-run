@@ -271,8 +271,36 @@ fun isConvex(outline: List<Vec2>): Boolean {
     return true
 }
 
-fun convexParts(outline: List<Vec2>): List<ConvexPolygon> =
-    if (isConvex(outline)) listOf(ConvexPolygon.of(outline)) else triangulate(outline)
+/**
+ * Covers any simple outline with convex pieces: the hull when the outline nearly fills it, otherwise
+ * triangles, joined again wherever two neighbours still make a convex shape.
+ */
+fun convexParts(outline: List<Vec2>): List<ConvexPolygon> {
+    val hull = ConvexPolygon.of(outline)
+    if (isConvex(outline) || abs(signedArea(outline)) > hull.area() * NEARLY_CONVEX) return listOf(hull)
+    val parts = triangulate(outline).toMutableList()
+    var joined = true
+    while (joined) {
+        joined = false
+        search@ for (i in parts.indices) for (j in i + 1 until parts.size) {
+            val a = parts[i]
+            val b = parts[j]
+            if (a.minX > b.maxX + 1e-6 || b.minX > a.maxX + 1e-6 || a.minZ > b.maxZ + 1e-6 || b.minZ > a.maxZ + 1e-6) continue
+            val both = ConvexPolygon.of(a.points + b.points)
+            if (both.area() > a.area() + b.area() + FILLED_IN) continue
+            parts[i] = both
+            parts.removeAt(j)
+            joined = true
+            break@search
+        }
+    }
+    return parts
+}
+
+private const val NEARLY_CONVEX = 0.965
+
+/** Floor a join may wrongly cover, in square metres: a triangle of 2 by 2 centimetres. */
+private const val FILLED_IN = 2e-4
 
 internal fun sq(v: Double) = v * v
 

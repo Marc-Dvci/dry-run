@@ -17,6 +17,9 @@ private const val TAG = "DryRunProbe"
 @Composable
 fun RehearsalStage() {
     val root = remember { Entity() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val out = remember { java.io.File(context.getExternalFilesDir(null), "dump.txt").also { it.writeText("") } }
+    fun f(v: Vector3) = "%.4f,%.4f,%.4f".format(java.util.Locale.US, v.x, v.y, v.z)
     DisposableEffect(Unit) {
         val planes =
             PlaneTrackingManager.subscribeAnchorUpdate { u ->
@@ -24,7 +27,8 @@ fun RehearsalStage() {
                 val p = a.transform.position
                 val q = a.transform.quaternion
                 val o = root.convertPositionFrom(Vector3.ZERO, null)
-                Log.i(
+                out.appendText("P|${u.event}|${a.anchorUUID}|${a.semantics}|${a.planeOrientation}|${f(p)}|${q.x},${q.y},${q.z},${q.w}|${a.boundingBoxSize.x},${a.boundingBoxSize.y}|" + a.vertices.joinToString(";") { f(it) } + "|" + a.indices.joinToString(",") + "\n")
+                if (false) Log.i(
                     TAG,
                     "PLANE ${u.event} ${a.anchorUUID} ${a.semantics} ${a.planeOrientation} pos=${p.x},${p.y},${p.z} " +
                         "rot=${q.x},${q.y},${q.z},${q.w} box=${a.boundingBoxSize.x},${a.boundingBoxSize.y} root=${o.x},${o.y},${o.z} " +
@@ -35,7 +39,9 @@ fun RehearsalStage() {
             MeshTrackingManager.subscribeAnchorUpdate { u ->
                 val a = u.anchor
                 val p = a.transform.position
-                Log.i(
+                val q = a.transform.quaternion
+                out.appendText("M|${u.event}|${a.anchorUUID}|${a.semantics.groupingBy { it }.eachCount()}||${f(p)}|${q.x},${q.y},${q.z},${q.w}|${f(a.boundingBoxSize)}|" + a.vertices.joinToString(";") { f(it) } + "|" + a.indices.joinToString(",") + "\n")
+                if (false) Log.i(
                     TAG,
                     "MESH ${u.event} ${a.anchorUUID} pos=${p.x},${p.y},${p.z} box=${a.boundingBoxSize} " +
                         "verts=${a.vertices.size} tris=${a.indices.size / 3} labels=${a.semantics.groupingBy { it }.eachCount()}",

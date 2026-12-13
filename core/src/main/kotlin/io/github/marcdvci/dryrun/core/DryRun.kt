@@ -70,10 +70,13 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
                 ?: return TripResult(trip, Verdict.STUCK, -1.0, null, emptyList())
         val comfort = chair.sideMargin
         val allowed = minOf(found.gap - GRID_SLACK, comfort)
-        val targets = trip.to.poses.filter { map.nearest(it) in found.goals }
+        // Any stopping place that can be reached as comfortably will do, not only the very widest one.
+        val open = widest.reachable(map.nearest(start), allowed)
+        val targets = trip.to.poses.filter { p -> map.nearest(p).let { it >= 0 && (open[it] || it in found.goals) } }
         val drive =
             DrivePlanner(map, allowed, comfort + 0.05).drive(start, targets)
-                ?: DrivePlanner(map, allowed - 0.03, comfort + 0.05).drive(start, targets)
+                // A tangled room: settle for a route that is less elegant and a little closer to things.
+                ?: DrivePlanner(map, allowed - 0.02, comfort, greed = 3.0).drive(start, targets, limit = 600_000)
         val squeezes = drive?.let { squeezesAlong(it.poses) }.orEmpty()
         val verdict =
             squeezes.maxOfOrNull { it.verdict }
