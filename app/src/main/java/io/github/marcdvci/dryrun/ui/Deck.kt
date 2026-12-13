@@ -146,3 +146,19 @@ private fun AdviceCard(state: RehearsalState, rehearsal: Rehearsal) {
 @Composable private fun Body(text: String) = Text(text, color = Look.Paper, fontSize = 21.sp, lineHeight = 28.sp)
 
 @Composable private fun Quiet(text: String) = Text(text, color = Look.Quiet, fontSize = 19.sp, lineHeight = 26.sp)
+
+/** The sign that stands on a tight spot of the real floor. */
+@Composable
+fun SqueezeLabel(s: Squeeze) {
+    Row(
+        Modifier.clip(RoundedCornerShape(24.dp)).background(Look.InkSoft).padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Mark(s.verdict, 34.dp)
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(Words.between(s), color = Look.Paper, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            Text(Words.squeeze(s), color = Look.Quiet, fontSize = 20.sp)
+        }
+    }
+}

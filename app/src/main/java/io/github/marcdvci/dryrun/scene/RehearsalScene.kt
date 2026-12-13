@@ -2,14 +2,17 @@ package io.github.marcdvci.dryrun.scene
 
 import com.pico.spatial.core.container.SpatialViewContent
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.LookAtComponent
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Pose
 import io.github.marcdvci.dryrun.core.Push
 import io.github.marcdvci.dryrun.core.ScannedRoom
+import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.sense.RoomScanner
 import io.github.marcdvci.dryrun.state.RehearsalState
+import io.github.marcdvci.dryrun.state.marks
 
 /** Owns every entity on the Stage. All calls come from the main thread. */
 class RehearsalScene {
@@ -27,9 +30,10 @@ class RehearsalScene {
     private var miniature: Miniature? = null
     private var lifeSize: ChairRig? = null
     private var toy: ChairRig? = null
+    private var labels: List<Entity> = emptyList()
     private var pose = Pose(0.0, 0.0, 0.0)
 
-    fun attach(content: SpatialViewContent, deck: Entity?) {
+    fun attach(content: SpatialViewContent, deck: Entity?, labels: List<Entity>) {
         content.addEntity(stage)
         // A SpatialView has its origin in the middle of its box; the scan is in Stage coordinates.
         stage.transform.setPosition(stage.convertPositionFrom(Vector3(0f, 0f, 0f), null))
@@ -37,9 +41,16 @@ class RehearsalScene {
         floor.addChild(drawing.root)
         stage.addChild(stand)
         deck?.let {
-            it.transform.setPosition(Vector3(-0.78f, 1.42f, -1.15f))
-            it.transform.setEulerAngles(EulerAngles(0f, 32f, 0f))
+            it.transform.setPosition(Vector3(-0.82f, 1.45f, -1.15f))
+            it.transform.setEulerAngles(EulerAngles(0f, 34f, 0f))
             stage.addChild(it)
+        }
+        this.labels = labels
+        labels.forEach {
+            floor.addChild(it)
+            it.enabled = false
+            // Labels turn to whoever is reading them.
+            it.components.set(LookAtComponent().apply { setViewerAsTarget() })
         }
     }
 
@@ -47,7 +58,8 @@ class RehearsalScene {
         miniature?.root?.destroy(true)
         floor.transform.setPosition(Vector3(0f, scan.floorHeight.toFloat(), 0f))
         val model = Miniature(scan)
-        stand.transform.setPosition(Vector3(0f, (scan.floorHeight + STAND_HEIGHT).toFloat(), STAND_AHEAD))
+        stand.transform.setPosition(Vector3(STAND_ASIDE, (scan.floorHeight + STAND_HEIGHT).toFloat(), STAND_AHEAD))
+        stand.transform.setEulerAngles(EulerAngles(STAND_TILT, 0f, 0f))
         model.root.transform.setPosition((model.centre * -model.scale).at(0.0))
         stand.addChild(model.root)
         miniature = model
@@ -83,14 +95,27 @@ class RehearsalScene {
         drawing.update(state, showReach = false)
         miniature?.drawing?.update(state, showReach = true)
         state.room?.let { miniature?.update(it) }
+        val marks = state.marks()
+        labels.forEachIndexed { i, label ->
+            val mark = marks.getOrNull(i)
+            label.enabled = mark != null
+            mark?.let { label.transform.setPosition(it.pose.position.at(LABEL_LIFT)) }
+        }
+    }
+
+    /** Turns a hand movement in the view's space into a movement over the floor of what is held. */
+    fun overFloor(held: Held, from: Vector3, to: Vector3): Vec2 {
+        val ground = if (held.onMiniature) miniature?.root ?: floor else floor
+        val a = ground.convertPositionFrom(from, stage)
+        val b = ground.convertPositionFrom(to, stage)
+        return Vec2((b.x - a.x).toDouble(), (b.z - a.z).toDouble())
     }
 
     fun grab(hit: Entity?): Held? {
         if (hit == null) return null
-        if (hit.within(toy?.root)) return Held.ChairHeld(miniature?.scale ?: 1.0)
-        if (hit.within(lifeSize?.root)) return Held.ChairHeld(1.0)
-        val small = miniature ?: return null
-        return small.owner(hit)?.let { Held.Furniture(it, small.scale) }
+        if (hit.within(toy?.root)) return Held.ChairHeld(onMiniature = true)
+        if (hit.within(lifeSize?.root)) return Held.ChairHeld(onMiniature = false)
+        return miniature?.owner(hit)?.let { Held.Furniture(it) }
     }
 
     private fun Entity.within(owner: Entity?): Boolean {
@@ -108,7 +133,12 @@ class RehearsalScene {
     }
 
     private companion object {
-        const val STAND_HEIGHT = 0.92
-        const val STAND_AHEAD = -0.95f
+        const val STAND_HEIGHT = 1.12
+        const val STAND_AHEAD = -1.05f
+        const val STAND_ASIDE = 0.12f
+
+        /** Tipped toward the person, like a drafting table. */
+        const val STAND_TILT = 24f
+        const val LABEL_LIFT = 0.42
     }
 }

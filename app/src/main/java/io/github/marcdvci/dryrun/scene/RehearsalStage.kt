@@ -34,8 +34,11 @@ import io.github.marcdvci.dryrun.core.Pose
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.wrapAngle
 import io.github.marcdvci.dryrun.sense.RoomScanner
+import io.github.marcdvci.dryrun.state.MAX_MARKS
 import io.github.marcdvci.dryrun.state.Step
+import io.github.marcdvci.dryrun.state.marks
 import io.github.marcdvci.dryrun.ui.Deck
+import io.github.marcdvci.dryrun.ui.SqueezeLabel
 import kotlinx.coroutines.launch
 
 /**
@@ -50,6 +53,7 @@ fun RehearsalStage() {
     val scope = rememberCoroutineScope()
     val scene = remember { RehearsalScene() }
     val deckSize = panelSize(560.dp, Dp.Unspecified)
+    val labelSize = panelSize(Dp.Unspecified, Dp.Unspecified)
     var content by remember { mutableStateOf<SpatialViewContent?>(null) }
 
     DisposableEffect(Unit) {
@@ -123,7 +127,7 @@ fun RehearsalStage() {
                         val hold = held ?: scene.grab(e.targetEntity)?.also { held = it } ?: return@detectSpatialDragGesture
                         val from = space.metres(Vector3(0f, 0f, 0f))
                         val to = space.metres(Vector3(e.dragAmount.x, e.dragAmount.y, e.dragAmount.z))
-                        val drag = Vec2((to.x - from.x).toDouble(), (to.z - from.z).toDouble()) * (1 / hold.scale)
+                        val drag = scene.overFloor(hold, from, to)
                         when (hold) {
                             is Held.ChairHeld -> rehearsal.push(GRIP, drag)
                             is Held.Furniture -> rehearsal.slide(hold.id, drag)
@@ -137,9 +141,15 @@ fun RehearsalStage() {
                 val now by rehearsal.state.collectAsState()
                 PicoTheme { Deck(now, rehearsal, onLeave = { scope.launch { context.openWindowContainer(HOME); closeStage() } }) }
             }
+            for (i in 0 until MAX_MARKS) {
+                AttachmentPanel(id = "$LABEL$i", size = labelSize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
+                    val now by rehearsal.state.collectAsState()
+                    PicoTheme { now.marks().getOrNull(i)?.let { SqueezeLabel(it) } }
+                }
+            }
         },
         initial = { c, panels ->
-            scene.attach(c, panels.entity(DECK))
+            scene.attach(c, panels.entity(DECK), (0 until MAX_MARKS).mapNotNull { panels.entity("$LABEL$it") })
             content = c
         },
     )
@@ -148,16 +158,19 @@ fun RehearsalStage() {
 private fun SpatialViewContent.metres(pixels: Vector3) =
     convertPosition(pixels, ViewCoordinateSpace.Local, localSpatialCoordinateSpace)
 
-/** What a hand is holding, and how much smaller than life it is. */
+/** What a hand is holding: the chair at either size, or a piece of the miniature. */
 sealed interface Held {
-    val scale: Double
+    val onMiniature: Boolean
 
-    data class ChairHeld(override val scale: Double) : Held
+    data class ChairHeld(override val onMiniature: Boolean) : Held
 
-    data class Furniture(val id: String, override val scale: Double) : Held
+    data class Furniture(val id: String) : Held {
+        override val onMiniature = true
+    }
 }
 
 /** Where the hand holds the chair: the front, so that pulling leads it like a trolley. */
 private val GRIP = Vec2(0.0, -0.55)
 private const val POSES_PER_SECOND = 24.0
 private const val DECK = "deck"
+private const val LABEL = "mark-"
