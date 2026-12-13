@@ -30,7 +30,7 @@ class WordsTest {
         val hall = DryRun(room, chair, map).run(trips.first { it.name == "Door to Bed" })
         val worst = hall.squeezes.minBy { it.clearance }
         assertEquals(Verdict.STUCK, worst.verdict)
-        assertEquals("Between the wall and the cabinet", Words.between(worst))
+        assertEquals("Between the cabinet and the wall", Words.between(worst))
         assertEquals("65 cm here. This chair needs 76 cm.", Words.squeeze(worst))
     }
 
