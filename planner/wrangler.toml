@@ -1,0 +1,8 @@
+name = "dry-run-planner"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "./public"
+
+# Counts the questions of each day, so the service stops before a free quota does.
+[[kv_namespaces]]
+binding = "COUNTS"
+id = "be896c73dd88450d9905b8d5ffeb1a87"

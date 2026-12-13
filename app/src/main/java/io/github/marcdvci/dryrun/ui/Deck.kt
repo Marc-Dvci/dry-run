@@ -118,7 +118,12 @@ private val PICTURES = mapOf("standard" to R.drawable.chair_standard, "transit" 
 @Composable
 private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
     val count = if (state.trips.size == 1) "1 trip" else "${state.trips.size} trips"
-    Overline("${state.chair.name} chair · " + if (state.ownDay) "$count from your words" else "$count of an ordinary day")
+    Overline("${state.chair.name} chair · " +
+            when {
+                state.heard == Heard.BY_NAME -> "$count, matched by name on the headset"
+                state.ownDay -> "$count from your words"
+                else -> "$count of an ordinary day"
+            })
     Headline(headline(state))
     // The trips, then one more tile: the way to describe a day of one's own.
     val rows = (state.trips.indices + OWN_DAY).chunked(2)
@@ -228,7 +233,7 @@ private fun ColumnScope.Day(state: RehearsalState, rehearsal: Rehearsal, planner
                 Body("Reading your day…")
             }
         state.heard == Heard.NO_PLACE -> Body("No place in this room came up. Use the names on the model: " + state.places.take(4).joinToString(", ") { it.name.lowercase() } + ".", Look.Tight)
-        state.heard == Heard.UNREACHABLE -> Body("The planner can't be reached right now, so the usual trips stay.", Look.Tight)
+        state.heard == Heard.UNREACHABLE -> Body("The planner can't be reached. Name a place on the model, such as " + state.places.take(3).joinToString(", ") { it.name.lowercase() } + ".", Look.Tight)
     }
     Actions {
         Pill("Back", rehearsal::back, primary = false)

@@ -225,19 +225,42 @@ class RehearsalTest {
     }
 
     @Test
-    fun `without an answer the usual trips stay and the card says the planner was not reached`() = rehearse { r ->
+    fun `without an answer the headset reads the words itself and says so`() = rehearse { r ->
+        for (silent in listOf<Planner>({ _, _ -> null }, { _, _ -> throw java.io.IOException("No network") })) {
+            r.describeDay()
+            r.write("Up at night for the toilet.")
+            r.planDay(silent)
+            advanceUntilIdle()
+            assertEquals(Heard.BY_NAME, r.now.heard)
+            assertEquals(listOf("Bed to Toilet"), r.now.trips.map { it.name })
+            assertEquals(1, r.now.results.size)
+            assertTrue(r.now.ownDay)
+            assertFalse(r.now.planning)
+            r.usualDay()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `without an answer and without a place in the words the usual trips stay`() = rehearse { r ->
         val usual = r.now.trips
         r.describeDay()
-        r.write("Breakfast at the table.")
+        r.write("She likes the garden.")
         r.planDay { _, _ -> null }
         advanceUntilIdle()
         assertEquals(Heard.UNREACHABLE, r.now.heard)
         assertEquals(Page.DAY, r.now.page)
         assertEquals(usual, r.now.trips)
-        r.planDay { _, _ -> throw java.io.IOException("No network") }
+        assertFalse(r.now.ownDay)
+    }
+
+    @Test
+    fun `a trip described without a time is still one's own day`() = rehearse { r ->
+        val label = DayPlan.labels(r.now.places).entries.associate { (k, v) -> v.name to k }
+        r.write("Bed, then sofa.")
+        r.planDay { _, _ -> """{"trips":[{"from":"${label["Bed"]}","to":"${label["Sofa"]}"}]}""" }
         advanceUntilIdle()
-        assertEquals(Heard.UNREACHABLE, r.now.heard)
-        assertFalse(r.now.planning)
+        assertTrue(r.now.ownDay)
     }
 
     @Test

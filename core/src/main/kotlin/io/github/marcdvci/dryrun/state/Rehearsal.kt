@@ -21,6 +21,7 @@ import io.github.marcdvci.dryrun.core.TripResult
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
 import io.github.marcdvci.dryrun.day.DayPlan
+import io.github.marcdvci.dryrun.day.DayReader
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -54,7 +55,9 @@ enum class Heard {
     UNDERSTOOD,
     /** An answer came back, but it named no place in this room. */
     NO_PLACE,
-    /** The planner could not be reached: the usual trips stay. */
+    /** The planner could not be reached: the headset matched the places by name itself. */
+    BY_NAME,
+    /** The planner could not be reached, and no place of this room was named: the usual trips stay. */
     UNREACHABLE,
 }
 
@@ -86,11 +89,9 @@ data class RehearsalState(
     val words: String = "",
     val planning: Boolean = false,
     val heard: Heard? = null,
-) {
     /** The trips come from the person's words rather than from the usual day. */
-    val ownDay: Boolean
-        get() = trips.any { it.note != null }
-
+    val ownDay: Boolean = false,
+) {
     val result
         get() = selected?.let(results::getOrNull)
 
@@ -178,7 +179,8 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     /**
      * Sends the words to [planner] and, if its answer names places in this room, drives those trips instead of the
-     * usual ones. Without an answer the usual trips stay, and the card says why.
+     * usual ones. Without an answer the headset reads the words itself; if that finds nothing the usual trips stay,
+     * and the card says why.
      */
     fun planDay(planner: Planner) {
         val s = state.value
@@ -187,19 +189,19 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         plan =
             scope.launch {
                 val answer = runCatching { planner(s.words, s.places) }.getOrNull()
-                val trips = answer?.let { DayPlan.read(it, s.places) }
+                val trips = if (answer != null) DayPlan.read(answer, s.places) else DayReader.read(s.words, s.places)
                 if (trips == null) {
                     mutable.update { it.copy(planning = false, heard = if (answer == null) Heard.UNREACHABLE else Heard.NO_PLACE) }
                     return@launch
                 }
-                mutable.update { it.copy(planning = false, heard = Heard.UNDERSTOOD, trips = trips, page = Page.TRIPS, selected = null) }
+                mutable.update { it.copy(planning = false, heard = if (answer != null) Heard.UNDERSTOOD else Heard.BY_NAME, trips = trips, ownDay = true, page = Page.TRIPS, selected = null) }
                 analyse(select = null)
             }
     }
 
     /** Back to the trips of an ordinary day, found from the room. */
     fun usualDay() {
-        mutable.update { it.copy(trips = emptyList(), heard = null, page = Page.TRIPS, selected = null) }
+        mutable.update { it.copy(trips = emptyList(), ownDay = false, heard = null, page = Page.TRIPS, selected = null) }
         analyse(select = null)
     }
 

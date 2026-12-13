@@ -1,0 +1,13 @@
+{
+  "name": "dry-run-planner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns a day described in words into wheelchair trips between the places a headset found",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test --experimental-test-coverage --test-coverage-include=src/**",
+    "score": "node evaluate.mjs"
+  }
+}

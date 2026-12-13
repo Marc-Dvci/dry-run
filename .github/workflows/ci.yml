@@ -21,10 +21,25 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Test
-        run: ./gradlew :core:test :core:koverXmlReport :server:test --console=plain
+        run: ./gradlew :core:test :core:koverXmlReport --console=plain
       - name: Summary
         if: always()
         run: python3 tools/ci_summary.py core/build/test-results/test core/build/reports/kover/report.xml >> "$GITHUB_STEP_SUMMARY"
+
+  planner:
+    name: Planner tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: planner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Test
+        run: npm test
 
   apk:
     name: Build the APK

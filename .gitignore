@@ -10,3 +10,6 @@ keystore.properties
 .idea/
 .env
 captures/
+.wrangler/
+.dev.vars
+node_modules/
