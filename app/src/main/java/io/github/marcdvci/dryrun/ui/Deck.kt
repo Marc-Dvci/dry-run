@@ -206,8 +206,8 @@ private fun ColumnScope.Day(state: RehearsalState, rehearsal: Rehearsal, planner
         value = state.words,
         onValueChange = rehearsal::write,
         modifier = Modifier.fillMaxWidth().height(150.dp),
-        textStyle = TextStyle(fontSize = 26.sp, lineHeight = 34.sp),
-        placeholder = { Text("Dad gets up at night for the toilet and naps on the sofa after lunch.", fontSize = 26.sp, lineHeight = 34.sp) },
+        textStyle = TextStyle(color = Look.Paper, fontSize = 26.sp, lineHeight = 34.sp),
+        placeholder = { Text("For example: up for the toilet at night, a nap on the sofa after lunch", color = Look.Quiet, fontSize = 26.sp, lineHeight = 34.sp) },
         enabled = !state.planning,
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
