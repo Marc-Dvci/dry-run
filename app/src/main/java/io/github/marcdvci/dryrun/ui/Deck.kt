@@ -33,6 +33,8 @@ import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.SpatialSoundEffect
 import io.github.marcdvci.dryrun.core.Change
+import io.github.marcdvci.dryrun.text.Words
+import io.github.marcdvci.dryrun.text.neighbour
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Room
 import io.github.marcdvci.dryrun.core.Squeeze

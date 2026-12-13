@@ -1,4 +1,4 @@
-package io.github.marcdvci.dryrun.ui
+package io.github.marcdvci.dryrun.text
 
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.core.Chair
