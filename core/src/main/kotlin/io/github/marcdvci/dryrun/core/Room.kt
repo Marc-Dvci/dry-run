@@ -196,43 +196,51 @@ fun clearance(chair: Chair, pose: Pose, room: Room): Double {
     return best
 }
 
-/** The obstacles a chair at [pose] is closest to, nearest first. */
-fun contacts(chair: Chair, pose: Pose, room: Room, within: Double): List<Contact> =
-    (room.obstacles + room.edges)
-        .map { Contact(it, clearance(chair, pose, it), directionTo(chair, pose, it)) }
-        .filter { it.clearance <= within }
-        .sortedBy { it.clearance }
-
-/** [direction] points from the chair to the obstacle. */
-data class Contact(val obstacle: Obstacle, val clearance: Double, val direction: Vec2)
-
-private fun directionTo(chair: Chair, pose: Pose, obstacle: Obstacle): Vec2 {
-    val placed = chair.outline.at(pose)
-    var best = Double.MAX_VALUE
-    var direction = Vec2.ZERO
-    for (part in obstacle.slabs.filter { it.top > chair.climb }.flatMap { it.parts }) {
-        // The shortest way to separate (or join) two convex shapes runs from the origin to the
-        // nearest edge of their configuration obstacle.
-        val c = configurationObstacle(part, placed)
-        val d = c.signedDistance(Vec2.ZERO)
-        if (d >= best) continue
-        best = d
-        val side =
-            c.points.indices.minBy {
-                closestOnSegment(Vec2.ZERO, c.points[it], c.points[(it + 1) % c.points.size]).length()
+/**
+ * What a chair at [pose] is closest to, nearest first. One obstacle can appear twice, when it stands on both
+ * sides of the chair: all the walls of a scanned room are often a single object.
+ */
+fun contacts(chair: Chair, pose: Pose, room: Room, within: Double): List<Contact> {
+    val placed = chair.parts.map { it to it.outline.at(pose) }
+    val found = ArrayList<Contact>()
+    for (o in room.obstacles + room.edges) {
+        val touches = ArrayList<Contact>()
+        for ((part, outline) in placed) for (slab in o.slabs) {
+            if (slab.top <= chair.climb || !slab.sharesHeightWith(part.bottom, part.top)) continue
+            for (p in slab.parts) {
+                val (d, direction) = approach(p, outline)
+                if (d <= within) touches.add(Contact(o, d, direction, p))
             }
-        val a = c.points[side]
-        val b = c.points[(side + 1) % c.points.size]
-        val nearest = closestOnSegment(Vec2.ZERO, a, b)
-        direction =
-            when {
-                // Just touching: the closest point says nothing, the side that is touched does.
-                nearest.length() < 1e-6 -> Vec2(a.z - b.z, b.x - a.x).normalized()
-                d >= 0 -> nearest.normalized()
-                else -> -nearest.normalized()
-            }
+        }
+        val first = touches.minByOrNull { it.clearance } ?: continue
+        found.add(first)
+        touches.filter { it.direction.dot(first.direction) < -0.5 }.minByOrNull { it.clearance }?.let(found::add)
     }
-    return direction
+    return found.sortedBy { it.clearance }
+}
+
+/** [direction] points from the chair to [part], the piece of the obstacle that is nearest. */
+data class Contact(val obstacle: Obstacle, val clearance: Double, val direction: Vec2, val part: ConvexPolygon)
+
+/**
+ * Gap from [placed] to [fixed], and the direction it is measured in. The shortest way to join or separate two
+ * convex shapes runs from the origin to the nearest side of their configuration obstacle.
+ */
+private fun approach(fixed: ConvexPolygon, placed: ConvexPolygon): Pair<Double, Vec2> {
+    val c = configurationObstacle(fixed, placed)
+    val d = c.signedDistance(Vec2.ZERO)
+    val n = c.points.size
+    val side = c.points.indices.minBy { closestOnSegment(Vec2.ZERO, c.points[it], c.points[(it + 1) % n]).length() }
+    val a = c.points[side]
+    val b = c.points[(side + 1) % n]
+    val nearest = closestOnSegment(Vec2.ZERO, a, b)
+    return d to
+        when {
+            // Just touching: the closest point says nothing, the side that is touched does.
+            nearest.length() < 1e-6 -> Vec2(a.z - b.z, b.x - a.x).normalized()
+            d >= 0 -> nearest.normalized()
+            else -> -nearest.normalized()
+        }
 }
 
 /** Width of an outline measured along [axis]. */

@@ -114,14 +114,19 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
         fun day(places: List<Place>, room: Room): List<Trip> {
             fun of(vararg kinds: Kind) =
                 kinds.flatMap { k -> places.filter { p -> p.obstacleId?.let { room[it]?.kind } == k } }
-            val rest = of(Kind.BED, Kind.SOFA)
-            val table = of(Kind.TABLE) + places.filter { it.obstacleId == null }
+            val bed = of(Kind.BED).firstOrNull()
+            val seat = of(Kind.SOFA).firstOrNull()
+            val rest = bed ?: seat
+            val bathroom = of(Kind.TOILET, Kind.BASIN, Kind.BATH).firstOrNull()
+            val table = (of(Kind.TABLE) + places.filter { it.obstacleId == null }).firstOrNull()
             val doors = of(Kind.DOOR)
-            val view = of(Kind.WINDOW)
+            val view = of(Kind.WINDOW).firstOrNull()
             return buildList {
-                for (d in doors) rest.firstOrNull()?.let { add(Trip(d, it)) }
-                table.firstOrNull()?.let { t -> rest.firstOrNull()?.let { add(Trip(it, t)) } }
-                view.firstOrNull()?.let { v -> (table + rest).firstOrNull()?.let { add(Trip(it, v)) } }
+                for (d in doors) if (rest != null) add(Trip(d, rest))
+                if (rest != null && bathroom != null) add(Trip(rest, bathroom))
+                if (bed != null && seat != null) add(Trip(bed, seat))
+                if (table != null) (seat ?: rest)?.let { add(Trip(it, table)) }
+                if (view != null && bed == null) (table ?: rest)?.let { add(Trip(it, view)) }
                 if (doors.size > 1) add(Trip(doors[0], doors[1]))
                 if (isEmpty() && places.size > 1) add(Trip(places[0], places[1]))
             }

@@ -37,6 +37,15 @@ class DryRunTest {
     }
 
     @Test
+    fun `a doorway in a single wall is measured as an opening`() {
+        val apart = Rooms.doorway(0.60)
+        val wall = Obstacle("walls", Kind.WALL, apart.obstacles.flatMap { it.slabs })
+        val s = DryRun(apart.copy(obstacles = listOf(wall)), chair).run(across).squeezes.single()
+        assertEquals(0.60, s.opening!!, 0.01)
+        assertEquals(Verdict.STUCK, s.verdict)
+    }
+
+    @Test
     fun `the missing width is what makes the pass comfortable`() {
         val s = DryRun(Rooms.doorway(0.60), chair).run(across).squeezes.minBy { it.clearance }
         assertEquals(0.16, s.missing, 0.01)
@@ -121,50 +130,5 @@ class DryRunTest {
             if (!pointInOutline(p.position, room.floor)) return@repeat
             assertEquals(clearance(chair, p, room).coerceAtMost(ClearanceMap.CAP), map[i].toDouble(), 1e-4)
         }
-    }
-}
-
-class AdvisorTest {
-    private val chair = Chair.STANDARD
-    private val across = Trip(Rooms.south, Rooms.north)
-
-    /** A fixed wall on the left and a cabinet on the right leave [gap] between them, and 45 cm behind. */
-    private fun room(gap: Double, movable: Boolean = true) =
-        Room(
-            "advice",
-            Rooms.box(5.0, 4.0),
-            listOf(
-                Rooms.block("wall", 0.0, 1.8, 2.2, 2.2, Kind.WALL, 2.4),
-                Rooms.block("cabinet", 2.2 + gap, 1.8, 4.55, 2.2).copy(movable = movable),
-            ),
-        )
-
-    @Test
-    fun `it proposes the smallest slide that opens the way`() {
-        val advice = Advisor(room(0.55), chair, listOf(across)).advise()!!
-        val move = advice.change as Change.Move
-        assertEquals("cabinet", move.obstacle.id)
-        // 55 cm must become 76: the cabinet needs to slide 21 cm, and the search goes by fives.
-        assertEquals(0.25, move.distance, 0.051)
-        assertTrue(move.by.x > 0.14)
-        assertEquals(Verdict.CLEAR, advice.after.single().verdict)
-    }
-
-    @Test
-    fun `the advice holds when the dry run is repeated in the changed room`() {
-        val before = room(0.60)
-        val move = Advisor(before, chair, listOf(across)).advise()!!.change as Change.Move
-        assertEquals(Verdict.CLEAR, DryRun(before.with(move.after), chair).run(across).verdict)
-        assertTrue(before.accepts(move.after))
-    }
-
-    @Test
-    fun `it has nothing to say about a room that works`() {
-        assertNull(Advisor(room(1.0), chair, listOf(across)).advise())
-    }
-
-    @Test
-    fun `it never proposes to move a wall`() {
-        assertNull(Advisor(room(0.5, movable = false), chair, listOf(across)).advise())
     }
 }

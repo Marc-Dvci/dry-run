@@ -207,6 +207,25 @@ fun configurationObstacle(fixed: ConvexPolygon, moving: ConvexPolygon): ConvexPo
 /** Gap between two convex outlines, negative when they overlap. */
 fun gap(a: ConvexPolygon, b: ConvexPolygon): Double = configurationObstacle(a, b).signedDistance(Vec2.ZERO)
 
+/** The two closest points of two outlines that do not overlap. */
+fun closestPoints(a: ConvexPolygon, b: ConvexPolygon): Pair<Vec2, Vec2> {
+    var best = a.points[0] to b.points[0]
+    var distance = Double.MAX_VALUE
+    fun look(from: ConvexPolygon, to: ConvexPolygon, swap: Boolean) {
+        for (p in from.points) for (i in to.points.indices) {
+            val q = closestOnSegment(p, to.points[i], to.points[(i + 1) % to.points.size])
+            val d = p.distanceTo(q)
+            if (d < distance) {
+                distance = d
+                best = if (swap) q to p else p to q
+            }
+        }
+    }
+    look(a, b, false)
+    look(b, a, true)
+    return best
+}
+
 /** Ray-casting test for any simple outline, convex or not. */
 fun pointInOutline(p: Vec2, outline: List<Vec2>): Boolean {
     var inside = false

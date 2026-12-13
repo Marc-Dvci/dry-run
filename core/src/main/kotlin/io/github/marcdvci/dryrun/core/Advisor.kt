@@ -1,107 +1,106 @@
 package io.github.marcdvci.dryrun.core
 
+import java.util.stream.Collectors
 import kotlin.math.PI
 
 /** One thing to do before the chair arrives. */
 sealed interface Change {
-    val obstacle: Obstacle
-
     /** Slide a piece of furniture. [after] is where it ends up. */
-    data class Move(override val obstacle: Obstacle, val by: Vec2, val after: Obstacle) : Change {
+    data class Move(val obstacle: Obstacle, val by: Vec2, val after: Obstacle) : Change {
         val distance
             get() = by.length()
     }
 
     /** Take a piece out of the room. */
-    data class Remove(override val obstacle: Obstacle) : Change
+    data class Remove(val obstacle: Obstacle) : Change
+
+    /** No furniture is to blame: another chair passes where this one can't. */
+    data class OtherChair(val chair: Chair, val verdict: Verdict) : Change
 }
 
-data class Advice(val change: Change, val before: List<TripResult>, val after: List<TripResult>) {
-    val opened
-        get() = before.zip(after).count { (b, a) -> a.verdict.ordinal < b.verdict.ordinal }
-}
+/** [trip] is the trip the change is for; [after] is how that trip goes once it is made. */
+data class Advice(val change: Change, val trip: Trip, val after: TripResult)
 
 /**
- * Looks for the smallest change that opens the trips a chair can't make: each nearby piece of furniture is
- * slid in eight directions, a little further each time, until the widest route is wide enough.
+ * Looks for the smallest change that opens a trip: each piece of furniture at the tight spot is slid in eight
+ * directions, a little further each time. If no slide helps it tries the room without the piece, and then
+ * the other chairs.
  *
- * The search runs on a coarse grid; every answer is then checked again on the full grid.
+ * Every position is tried on a coarse grid; the promising ones are run again in full, nearest first, and
+ * only a change that passes the full run and leaves no other trip worse is proposed.
  */
-class Advisor(private val room: Room, private val chair: Chair, private val trips: List<Trip>) {
+class Advisor(private val room: Room, private val chair: Chair, private val others: List<TripResult> = emptyList()) {
 
-    fun advise(results: List<TripResult> = DryRun(room, chair).run(trips)): Advice? {
-        val failing = results.filter { it.verdict != Verdict.CLEAR }
-        if (failing.isEmpty()) return null
-        val suspects =
-            failing
-                .flatMap { it.squeezes }
-                .sortedByDescending { it.verdict }
-                .flatMap { it.between }
-                .filter { it.movable }
-                .distinctBy { it.id }
-                .take(MAX_SUSPECTS)
+    fun advise(result: TripResult): Advice? {
+        if (result.verdict == Verdict.CLEAR) return null
+        val trip = result.trip
+        val suspects = result.squeezes.sortedBy { it.clearance }.flatMap { it.between }.filter { it.movable }.distinctBy { it.id }.take(MAX_SUSPECTS)
+        val slides = suspects.flatMap { slides(it, trip) }.sortedBy { it.distance }
         // Comfortable first; a way that is merely possible is the second choice.
-        for (goal in listOf(Verdict.CLEAR, Verdict.TIGHT)) {
-            var best: Pair<Change.Move, Advice>? = null
-            for (suspect in suspects) {
-                val found = slide(suspect, results, goal, best?.first?.distance ?: Double.MAX_VALUE) ?: continue
-                if (best == null || found.first.distance < best.first.distance) best = found
-            }
-            if (best != null) return best.second
-            for (suspect in suspects) {
-                val after = DryRun(room.without(suspect.id), chair).run(trips)
-                if (opens(suspect, goal, results, after)) return Advice(Change.Remove(suspect), results, after)
-            }
+        val tried = ArrayList<Pair<Change.Move, TripResult>>()
+        // The room without the piece is mapped once; each position only adds the piece back.
+        val cleared = HashMap<String, ClearanceMap>()
+        for (s in slides.take(MOST_FULL_RUNS)) {
+            val rest = cleared.getOrPut(s.obstacle.id) { ClearanceMap.build(room, chair, skip = setOf(s.obstacle.id)) }
+            val after = DryRun(room.with(s.after), chair, rest.plus(s.after)).run(trip)
+            if (after.verdict == Verdict.CLEAR && harmless(room.with(s.after))) return Advice(s, trip, after)
+            tried.add(s to after)
         }
-        return null
+        for (s in suspects) {
+            val without = room.without(s.id)
+            val after = DryRun(without, chair).run(trip)
+            if (after.verdict == Verdict.CLEAR) return Advice(Change.Remove(s), trip, after)
+        }
+        tried.firstOrNull { (s, after) -> after.verdict < result.verdict && harmless(room.with(s.after)) }?.let { (s, after) ->
+            return Advice(s, trip, after)
+        }
+        return Chair.ALL.filter { it.id != chair.id }
+            .map { it to DryRun(room, it).run(trip) }
+            .filter { it.second.verdict < result.verdict }
+            .minWithOrNull(compareBy({ it.second.verdict }, { -it.second.gap }))
+            ?.let { (c, after) -> Advice(Change.OtherChair(c, after.verdict), trip, after) }
     }
 
-    private fun slide(suspect: Obstacle, before: List<TripResult>, goal: Verdict, ceiling: Double): Pair<Change.Move, Advice>? {
-        val others = ClearanceMap.build(room, chair, COARSE_CELL, COARSE_HEADINGS, setOf(suspect.id))
-        var distance = STEP
-        while (distance <= FURTHEST && distance < ceiling) {
-            for (k in 0 until DIRECTIONS) {
-                val by = Vec2(0.0, -distance).rotated(k * 2 * PI / DIRECTIONS)
-                val moved = suspect.moved(by)
-                if (!room.accepts(moved)) continue
-                if (!promising(others.plus(moved), before)) continue
-                val after = DryRun(room.with(moved), chair).run(trips)
-                if (opens(suspect, goal, before, after)) {
-                    val change = Change.Move(suspect, by, moved)
-                    return change to Advice(change, before, after)
+    /** No trip that works today stops working. */
+    private fun harmless(changed: Room): Boolean {
+        if (others.isEmpty()) return true
+        val run = DryRun(changed, chair)
+        return others.all { run.run(it.trip).verdict <= it.verdict }
+    }
+
+    /** The slides of one piece after which, on the coarse grid, the trip seems to have the room it needs. */
+    private fun slides(suspect: Obstacle, trip: Trip): List<Change.Move> {
+        val rest = ClearanceMap.build(room, chair, COARSE_CELL, COARSE_HEADINGS, setOf(suspect.id))
+        val candidates =
+            (1..STEPS).flatMap { i ->
+                (0 until DIRECTIONS).mapNotNull { k ->
+                    val by = Vec2(0.0, -i * STEP).rotated(k * 2 * PI / DIRECTIONS)
+                    val after = suspect.moved(by)
+                    if (room.accepts(after)) Change.Move(suspect, by, after) else null
                 }
             }
-            distance += STEP
-        }
-        return null
+        return candidates
+            .parallelStream()
+            .filter { seemsOpen(rest.plus(it.after), trip) }
+            .collect(Collectors.toList())
     }
 
-    /** A quick look on the coarse grid: does every trip get through with about the gap it needs? */
-    private fun promising(map: ClearanceMap, before: List<TripResult>): Boolean {
-        val widest = WidestRoute(map)
-        return before
-            .filter { it.verdict != Verdict.CLEAR }
-            .any { r ->
-                val from = r.trip.from.poses.map(map::nearest).filter { it >= 0 }.maxByOrNull { map[it] } ?: return@any false
-                val found = widest.between(from, r.trip.to.poses.map(map::nearest)) ?: return@any false
-                found.gap > chair.sideMargin - COARSE_CELL
-            }
-    }
-
-    /** Every trip that was held up beside [suspect] now reaches [goal], and no other trip got worse. */
-    private fun opens(suspect: Obstacle, goal: Verdict, before: List<TripResult>, after: List<TripResult>): Boolean {
-        val pairs = before.zip(after)
-        if (pairs.any { (b, a) -> a.verdict > b.verdict }) return false
-        val held = pairs.filter { (b, _) -> b.verdict > goal && b.squeezes.any { s -> suspect.id in s.between.map { it.id } } }
-        return held.isNotEmpty() && held.all { (_, a) -> a.verdict <= goal }
+    private fun seemsOpen(map: ClearanceMap, trip: Trip): Boolean {
+        val from = trip.from.poses.map(map::nearest).filter { it >= 0 }.maxByOrNull { map[it] } ?: return false
+        val found = WidestRoute(map).between(from, trip.to.poses.map(map::nearest)) ?: return false
+        return found.gap > chair.sideMargin - COARSE_SLACK
     }
 
     private companion object {
         const val STEP = 0.05
-        const val FURTHEST = 1.0
+        const val STEPS = 18
         const val DIRECTIONS = 8
-        const val MAX_SUSPECTS = 3
+        const val MAX_SUSPECTS = 2
+        const val MOST_FULL_RUNS = 8
         const val COARSE_CELL = 0.08
         const val COARSE_HEADINGS = 36
+
+        /** The coarse grid reports a gap this much too small at worst. */
+        const val COARSE_SLACK = 0.05
     }
 }

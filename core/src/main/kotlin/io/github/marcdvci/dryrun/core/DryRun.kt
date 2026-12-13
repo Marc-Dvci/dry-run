@@ -77,7 +77,8 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
             DrivePlanner(map, allowed, comfort + 0.05).drive(start, targets)
                 // A tangled room: settle for a route that is less elegant and a little closer to things.
                 ?: DrivePlanner(map, allowed - 0.02, comfort, greed = 3.0).drive(start, targets, limit = 600_000)
-        val squeezes = drive?.let { squeezesAlong(it.poses) }.orEmpty()
+        val line = drive?.poses ?: widest.trace(map.nearest(start), found.goals, found.gap - 1e-6)
+        val squeezes = squeezesAlong(line).let { it + hiddenTurn(line, found.gap, it) }
         val verdict =
             squeezes.maxOfOrNull { it.verdict }
                 ?: when {
@@ -93,6 +94,7 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
      * from the two things beside the chair, a turn by searching the widest way through it on a fine grid.
      */
     fun squeezesAlong(poses: List<Pose>): List<Squeeze> {
+        if (poses.isEmpty()) return emptyList()
         // The first and last poses sit right next to a bed or a table on purpose.
         val quiet = { p: Pose -> near(p, poses.first(), AT_A_PLACE) || near(p, poses.last(), AT_A_PLACE) }
         val candidates = poses.indices.filter { !quiet(poses[it]) && map.sample(poses[it]) < chair.sideMargin + GRID_SLACK }
@@ -108,6 +110,19 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
             if (twin < 0) kept.add(s) else if (s.clearance < kept[twin].clearance) kept[twin] = s
             kept
         }
+    }
+
+    /**
+     * A corner can be impossible although both ways into it are wide enough. When the map says the route is
+     * blocked and no opening explains it, the tightest moment is searched again on the fine grid.
+     */
+    private fun hiddenTurn(line: List<Pose>, gap: Double, known: List<Squeeze>): List<Squeeze> {
+        if (gap >= 0 || line.size < 3 || known.any { it.verdict == Verdict.STUCK }) return emptyList()
+        val inner = line.indices.filter { !near(line[it], line.first(), AT_A_PLACE) && !near(line[it], line.last(), AT_A_PLACE) }
+        val at = inner.minByOrNull { map.sample(line[it]) } ?: return emptyList()
+        val refined = widestNear(line, at) + FINE_SLACK
+        if (verdictFor(refined) != Verdict.STUCK) return emptyList()
+        return listOf(describe(line[at]).copy(verdict = Verdict.STUCK, clearance = refined, opening = null, needed = chair.sideMargin))
     }
 
     private fun measure(poses: List<Pose>, spot: List<Int>): Squeeze? {
@@ -154,8 +169,7 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
         // Straight passes only: the obstacle is to the side of the chair, not ahead of it.
         val sideways = abs(axis.dot(pose.right)) > OPPOSITE
         if (opposite != null && sideways) {
-            // Moving sideways trades one gap for the other, so their sum does not depend on the grid.
-            val opening = extent(outline, axis) + first.clearance + opposite.clearance
+            val opening = openingBetween(first, opposite, pose) ?: (extent(outline, axis) + first.clearance + opposite.clearance)
             val spare = (opening - chair.width) / 2
             return Squeeze(
                 pose,
@@ -166,8 +180,17 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
                 chair.width + 2 * margin,
             )
         }
-        val others = near.filter { it.clearance < margin + 0.03 }.map { it.obstacle }.ifEmpty { listOf(first.obstacle) }
+        val reach = if (first.clearance < 0) margin + 0.15 else margin + 0.03
+        val others = near.filter { it.clearance < reach }.map { it.obstacle }.ifEmpty { listOf(first.obstacle) }.distinctBy { it.id }
         return Squeeze(pose, verdictFor(first.clearance), first.clearance, others.take(2), null, margin)
+    }
+
+    /** What a tape measure between the two things would say, if it is here that they come closest. */
+    private fun openingBetween(a: Contact, b: Contact, pose: Pose): Double? {
+        val (p, q) = closestPoints(a.part, b.part)
+        val middle = (p + q) * 0.5
+        val here = chair.outline.at(pose).signedDistance(middle) < NEARBY
+        return if (here && gap(a.part, b.part) > 0) p.distanceTo(q) else null
     }
 
     private fun verdictFor(gap: Double) =
@@ -211,7 +234,8 @@ class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = Clearance
         const val SAME_SPOT = 0.55
         const val AT_A_PLACE = 0.25
         const val TOUCH = 0.004
-        const val OPPOSITE = 0.97
+        const val OPPOSITE = 0.90
+        const val NEARBY = 0.15
         const val WINDOW = 0.8
         const val FINE_CELL = 0.02
         const val FINE_HEADINGS = 120

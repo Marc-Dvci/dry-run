@@ -131,7 +131,27 @@ class RoomBuilder(private val pieces: List<ScanPiece>, private val planes: List<
         val enclosing = regions.any { it.holeCells * RASTER * RASTER > LARGEST_HOLE && it.holeCells > it.cells * 2 }
         if (enclosing && kind in setOf(Kind.WALL, Kind.OTHER)) return walls(cut).map { Slab(it, bottom, top) }
         val tolerance = if (kind == Kind.CURTAIN || kind == Kind.WINDOW || kind == Kind.PLANT) 0.05 else 0.025
-        return regions.map { Slab(simplify(it.outline, tolerance), bottom, top) }
+        val corners = cut.flatten().map { it.plan }
+        return regions.map { Slab(trueOutline(simplify(it.outline, tolerance), corners.filter { c -> it.holds(c) }), bottom, top) }
+    }
+
+    /**
+     * The raster finds which triangles belong together, but its cells fatten every shape. The measured corners
+     * put the outline back where the scan saw it.
+     */
+    private fun trueOutline(rough: List<Vec2>, corners: List<Vec2>): List<Vec2> {
+        if (corners.size < 3) return rough
+        val hull = ConvexPolygon.of(corners)
+        val filled = abs(signedArea(rough)) / ConvexPolygon.of(rough).area()
+        if (hull.points.size > 2 && filled > 0.95) return hull.points
+        val snapped =
+            rough.map { p ->
+                val c = corners.minBy { it.distanceTo(p) }
+                if (c.distanceTo(p) < SNAP) c else p
+            }
+        val clean = snapped.filterIndexed { i, p -> p.distanceTo(snapped[(i + 1) % snapped.size]) > 1e-6 }
+        // A thin wall can collapse onto a line; then its rough shape is the better one.
+        return if (clean.size >= 3 && abs(signedArea(clean)) > 1e-5) clean else rough
     }
 
     /** Upright triangles seen from above are lines; lines that continue each other become one. */
@@ -196,7 +216,7 @@ class RoomBuilder(private val pieces: List<ScanPiece>, private val planes: List<
                     else -> "side table"
                 }
             Kind.CHAIR -> if (area > 0.55) "armchair" else if (height < 0.6) "stool" else "chair"
-            Kind.CABINET -> if (height in 0.7..1.1) "counter" else "cabinet"
+            Kind.CABINET -> if (height in 0.7..1.1 && area > 0.7) "counter" else "cabinet"
             Kind.LAMP -> "floor lamp"
             else -> kind.label
         }
@@ -217,6 +237,7 @@ class RoomBuilder(private val pieces: List<ScanPiece>, private val planes: List<
         const val HIGHEST = 1.30
         const val ON_THE_FLOOR = 0.12
         const val LARGEST_HOLE = 0.35
+        const val SNAP = 0.05
         const val RASTER = Raster.CELL
 
         /** The layer of wheels, feet and knees, then the layer of armrests, handles and head. */
@@ -261,7 +282,13 @@ internal class Raster private constructor(private val x0: Double, private val z0
 
     private fun index(v: Double, origin: Double) = floor((v - origin) / CELL).toInt()
 
-    class Region(val outline: List<Vec2>, val cells: Int, val holeCells: Int)
+    inner class Region(val outline: List<Vec2>, val cells: Int, val holeCells: Int, private val mine: BooleanArray) {
+        fun holds(p: Vec2): Boolean {
+            val ix = index(p.x, x0)
+            val iz = index(p.z, z0)
+            return (-1..1).any { dz -> (-1..1).any { dx -> ix + dx in 0 until nx && iz + dz in 0 until nz && mine[(iz + dz) * nx + ix + dx] } }
+        }
+    }
 
     fun regions(): List<Region> {
         val seen = BooleanArray(on.size)
@@ -271,7 +298,7 @@ internal class Raster private constructor(private val x0: Double, private val z0
             val members = flood(start, seen) { on[it] }
             val mine = BooleanArray(on.size)
             members.forEach { mine[it] = true }
-            out.add(Region(trace(mine, start), members.size, holes(mine)))
+            out.add(Region(trace(mine, start), members.size, holes(mine), mine))
         }
         return out
     }

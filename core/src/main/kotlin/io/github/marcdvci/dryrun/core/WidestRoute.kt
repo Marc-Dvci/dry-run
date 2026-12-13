@@ -97,6 +97,33 @@ class WidestRoute(private val map: ClearanceMap) {
         return seen
     }
 
+    /**
+     * The shortest chain of grid points from [from] to one of [goals] that keeps at least [gap]. It may slide
+     * sideways, so it is not a drive, but it runs through the very spot that is too narrow.
+     */
+    fun trace(from: Int, goals: List<Int>, gap: Double): List<Pose> {
+        val back = IntArray(map.size) { CLOSED }
+        val queue = IntArray(map.size)
+        var head = 0
+        var tail = 0
+        val ends = goals.toHashSet()
+        queue[tail++] = from
+        back[from] = from
+        while (head < tail) {
+            val i = queue[head++]
+            if (i in ends) {
+                return generateSequence(i) { back[it].takeIf { p -> p != it } }.map(map::pose).toList().asReversed()
+            }
+            neighbours(i) { n ->
+                if (back[n] == CLOSED && map[n] >= gap) {
+                    back[n] = i
+                    queue[tail++] = n
+                }
+            }
+        }
+        return emptyList()
+    }
+
     /** [gap] is a lower bound, correct to half a centimetre on this grid. */
     data class Widest(val gap: Double, val goals: List<Int>)
 
