@@ -21,7 +21,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Test
-        run: ./gradlew :core:test :core:koverXmlReport --console=plain
+        run: ./gradlew :core:test :core:koverXmlReport :server:test --console=plain
       - name: Summary
         if: always()
         run: python3 tools/ci_summary.py core/build/test-results/test core/build/reports/kover/report.xml >> "$GITHUB_STEP_SUMMARY"

@@ -20,6 +20,7 @@ import io.github.marcdvci.dryrun.core.Trip
 import io.github.marcdvci.dryrun.core.TripResult
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
+import io.github.marcdvci.dryrun.day.DayPlan
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,7 +45,21 @@ enum class Page {
     TRIP,
     FIX,
     MOVES,
+    DAY,
 }
+
+/** What became of a description of a day. */
+enum class Heard {
+    /** The trips on the card are the ones described. */
+    UNDERSTOOD,
+    /** An answer came back, but it named no place in this room. */
+    NO_PLACE,
+    /** The planner could not be reached: the usual trips stay. */
+    UNREACHABLE,
+}
+
+/** Asks the planner for trips. It receives the words and the places, and returns its answer, or null without one. */
+typealias Planner = suspend (words: String, places: List<Place>) -> String?
 
 /** Everything the windows and the Stage show. The moving chair is kept apart, in [Rehearsal.pose]. */
 data class RehearsalState(
@@ -67,7 +82,15 @@ data class RehearsalState(
     val found: Map<String, Int> = emptyMap(),
     /** The change just made by "Try it", shown once on the trip it was for. */
     val done: Change? = null,
+    /** A day described in the person's own words, while it is written. */
+    val words: String = "",
+    val planning: Boolean = false,
+    val heard: Heard? = null,
 ) {
+    /** The trips come from the person's words rather than from the usual day. */
+    val ownDay: Boolean
+        get() = trips.any { it.note != null }
+
     val result
         get() = selected?.let(results::getOrNull)
 
@@ -119,6 +142,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     private var map: ClearanceMap? = null
     private var analysis: Job? = null
+    private var plan: Job? = null
 
     fun look() = mutable.update { it.copy(step = Step.LOOKING, found = emptyMap()) }
 
@@ -132,6 +156,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     fun leave() {
         analysis?.cancel()
+        plan?.cancel()
         mutable.update { RehearsalState(chair = it.chair, real = it.real) }
     }
 
@@ -144,6 +169,40 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         if (changed && state.value.room != null) analyse(select = null)
     }
 
+    fun describeDay() = mutable.update { it.copy(page = Page.DAY, selected = null, playing = false, done = null, heard = null) }
+
+    fun write(words: String) = mutable.update { it.copy(words = words.take(DayPlan.LONGEST_WORDS), heard = null) }
+
+    /** Adds a sentence to what is already written. */
+    fun add(sentence: String) = mutable.update { it.copy(words = (it.words.trimEnd() + " " + sentence.trim()).trim().take(DayPlan.LONGEST_WORDS), heard = null) }
+
+    /**
+     * Sends the words to [planner] and, if its answer names places in this room, drives those trips instead of the
+     * usual ones. Without an answer the usual trips stay, and the card says why.
+     */
+    fun planDay(planner: Planner) {
+        val s = state.value
+        if (s.words.isBlank() || s.places.isEmpty() || s.planning) return
+        mutable.update { it.copy(planning = true, heard = null) }
+        plan =
+            scope.launch {
+                val answer = runCatching { planner(s.words, s.places) }.getOrNull()
+                val trips = answer?.let { DayPlan.read(it, s.places) }
+                if (trips == null) {
+                    mutable.update { it.copy(planning = false, heard = if (answer == null) Heard.UNREACHABLE else Heard.NO_PLACE) }
+                    return@launch
+                }
+                mutable.update { it.copy(planning = false, heard = Heard.UNDERSTOOD, trips = trips, page = Page.TRIPS, selected = null) }
+                analyse(select = null)
+            }
+    }
+
+    /** Back to the trips of an ordinary day, found from the room. */
+    fun usualDay() {
+        mutable.update { it.copy(trips = emptyList(), heard = null, page = Page.TRIPS, selected = null) }
+        analyse(select = null)
+    }
+
     fun showMoves() = mutable.update { it.copy(page = Page.MOVES, selected = null, playing = false, done = null) }
 
     /** One question back. */
@@ -152,7 +211,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             when (it.page) {
                 Page.CHAIR -> it
                 Page.TRIPS -> it.copy(page = Page.CHAIR)
-                Page.TRIP, Page.MOVES -> it.copy(page = Page.TRIPS, selected = null, playing = false, done = null)
+                Page.TRIP, Page.MOVES, Page.DAY -> it.copy(page = Page.TRIPS, selected = null, playing = false, done = null)
                 Page.FIX -> it.copy(page = Page.TRIP, done = null)
             }
         }
@@ -271,7 +330,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
                     else s.trips.mapNotNull { t ->
                         val from = places.firstOrNull { it.id == t.from.id } ?: return@mapNotNull null
                         val to = places.firstOrNull { it.id == t.to.id } ?: return@mapNotNull null
-                        Trip(from, to)
+                        Trip(from, to, t.note)
                     }
                 if (placeChair) startingPose(places, clearance)?.let { mutablePose.value = it }
                 mutable.update { it.copy(places = places, trips = trips) }

@@ -5,8 +5,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** One journey of the day: from one place to another. */
-data class Trip(val from: Place, val to: Place) {
+/** One journey of the day: from one place to another. [note] says when, in the person's own words. */
+data class Trip(val from: Place, val to: Place, val note: String? = null) {
     val name
         get() = "${from.name} to ${to.name}"
 }

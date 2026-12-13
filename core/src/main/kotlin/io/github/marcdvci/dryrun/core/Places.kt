@@ -132,7 +132,7 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
             }.take(MOST_TRIPS)
         }
 
-        /** The day is kept to six trips, most important first: what one card can show at a glance. */
-        const val MOST_TRIPS = 6
+        /** The day is kept to five trips, most important first: a card shows five, and a sixth tile to describe a day. */
+        const val MOST_TRIPS = 5
     }
 }

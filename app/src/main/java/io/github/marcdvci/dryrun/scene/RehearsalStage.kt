@@ -28,7 +28,9 @@ import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.platform.containers.closeStage
 import com.pico.spatial.ui.platform.containers.openWindowContainer
+import io.github.marcdvci.dryrun.BuildConfig
 import io.github.marcdvci.dryrun.DryRunApplication
+import io.github.marcdvci.dryrun.day.PlannerClient
 import io.github.marcdvci.dryrun.HOME
 import io.github.marcdvci.dryrun.core.Pose
 import io.github.marcdvci.dryrun.core.SampleFlat
@@ -57,6 +59,7 @@ fun RehearsalStage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scene = remember { RehearsalScene() }
+    val planner = remember { PlannerClient(BuildConfig.PLANNER_URL) }
     // One size for every question: a panel keeps the size of whatever it showed first.
     val deckSize = panelSize(CARD_WIDTH.dp, CARD_HEIGHT.dp)
     val labelSize = panelSize(Dp.Unspecified, Dp.Unspecified)
@@ -168,7 +171,7 @@ fun RehearsalStage() {
             // Anchored by its foot, so a longer question grows upward and never covers the model.
             AttachmentPanel(id = DECK, size = deckSize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
                 val now by rehearsal.state.collectAsState()
-                PicoTheme { Deck(now, rehearsal, onLeave = { scope.launch { context.openWindowContainer(HOME); closeStage() } }) }
+                PicoTheme { Deck(now, rehearsal, planner::ask, onLeave = { scope.launch { context.openWindowContainer(HOME); closeStage() } }) }
             }
             for (i in 0 until MAX_MARKS) {
                 AttachmentPanel(id = "$LABEL$i", size = labelSize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {

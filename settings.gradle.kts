@@ -24,4 +24,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "dry-run"
 
-include(":core", ":app")
+include(":core", ":server")
+
+// The headset app needs the Android SDK; the planner's container is built without it.
+if (System.getenv("PLANNER_ONLY") == null) include(":app")

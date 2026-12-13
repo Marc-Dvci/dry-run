@@ -16,6 +16,8 @@ android {
         versionName = "0.1.0"
         ndk { abiFilters.add("arm64-v8a") }
         androidResources { noCompress += listOf("glb", "ktx", "bundle") }
+        // Where "Describe a day" is sent. Without it, the card keeps the usual trips and says the planner is out of reach.
+        buildConfigField("String", "PLANNER_URL", "\"" + (project.findProperty("plannerUrl") as String? ?: "") + "\"")
     }
 
     buildTypes {

@@ -6,6 +6,7 @@ import io.github.marcdvci.dryrun.core.Kind
 import io.github.marcdvci.dryrun.core.SampleFlat
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
+import io.github.marcdvci.dryrun.day.DayPlan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -199,6 +200,91 @@ class RehearsalTest {
         assertTrue(marks.isNotEmpty())
         assertTrue(marks.size <= MAX_MARKS)
         assertEquals(marks.sortedBy { it.clearance }, marks)
+    }
+
+    @Test
+    fun `a day described in words replaces the usual trips with the ones it names`() = rehearse { r ->
+        val label = DayPlan.labels(r.now.places).entries.associate { (k, v) -> v.name to k }
+        var heard: Pair<String, List<String>>? = null
+        r.describeDay()
+        assertEquals(Page.DAY, r.now.page)
+        r.write("Mum gets up at night to use the toilet.")
+        r.planDay { words, places ->
+            heard = words to places.map { it.name }
+            """{"trips":[{"from":"${label["Bed"]}","to":"${label["Toilet"]}","when":"at night"}]}"""
+        }
+        advanceUntilIdle()
+        assertEquals("Mum gets up at night to use the toilet." to r.now.places.map { it.name }, heard)
+        assertEquals(Heard.UNDERSTOOD, r.now.heard)
+        assertEquals(Page.TRIPS, r.now.page)
+        assertEquals(listOf("Bed to Toilet"), r.now.trips.map { it.name })
+        assertEquals("at night", r.now.trips[0].note)
+        assertTrue(r.now.ownDay)
+        assertEquals(1, r.now.results.size)
+        assertEquals(Verdict.STUCK, r.now.results[0].verdict)
+    }
+
+    @Test
+    fun `without an answer the usual trips stay and the card says the planner was not reached`() = rehearse { r ->
+        val usual = r.now.trips
+        r.describeDay()
+        r.write("Breakfast at the table.")
+        r.planDay { _, _ -> null }
+        advanceUntilIdle()
+        assertEquals(Heard.UNREACHABLE, r.now.heard)
+        assertEquals(Page.DAY, r.now.page)
+        assertEquals(usual, r.now.trips)
+        r.planDay { _, _ -> throw java.io.IOException("No network") }
+        advanceUntilIdle()
+        assertEquals(Heard.UNREACHABLE, r.now.heard)
+        assertFalse(r.now.planning)
+    }
+
+    @Test
+    fun `an answer that names no place in this room keeps the usual trips`() = rehearse { r ->
+        val usual = r.now.trips
+        r.describeDay()
+        r.write("She likes the garden.")
+        r.planDay { _, _ -> """{"trips":[]}""" }
+        advanceUntilIdle()
+        assertEquals(Heard.NO_PLACE, r.now.heard)
+        assertEquals(usual, r.now.trips)
+        assertFalse(r.now.ownDay)
+    }
+
+    @Test
+    fun `tapped sentences are added one after the other`() = rehearse { r ->
+        r.add("Up at night for the toilet.")
+        r.add("  A nap on the sofa after lunch. ")
+        assertEquals("Up at night for the toilet. A nap on the sofa after lunch.", r.now.words)
+        r.write("x".repeat(DayPlan.LONGEST_WORDS))
+        r.add("More.")
+        assertEquals(DayPlan.LONGEST_WORDS, r.now.words.length)
+    }
+
+    @Test
+    fun `nothing is sent while there are no words`() = rehearse { r ->
+        var asked = false
+        r.describeDay()
+        r.write("   ")
+        r.planDay { _, _ -> asked = true; null }
+        advanceUntilIdle()
+        assertFalse(asked)
+        assertFalse(r.now.planning)
+    }
+
+    @Test
+    fun `the usual day can always be brought back`() = rehearse { r ->
+        val usual = r.now.trips
+        val label = DayPlan.labels(r.now.places).entries.associate { (k, v) -> v.name to k }
+        r.write("Naps on the sofa.")
+        r.planDay { _, _ -> """{"trips":[{"from":"${label["Bed"]}","to":"${label["Sofa"]}","when":"after lunch"}]}""" }
+        advanceUntilIdle()
+        r.usualDay()
+        advanceUntilIdle()
+        assertEquals(usual, r.now.trips)
+        assertFalse(r.now.ownDay)
+        assertEquals(usual.size, r.now.results.size)
     }
 
     private companion object {

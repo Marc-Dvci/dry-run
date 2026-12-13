@@ -23,11 +23,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.TextField
 import com.pico.spatial.ui.platform.SpatialSoundEffect
 import io.github.marcdvci.dryrun.R
 import io.github.marcdvci.dryrun.core.Change
@@ -39,7 +41,9 @@ import io.github.marcdvci.dryrun.core.Squeeze
 import io.github.marcdvci.dryrun.core.TripResult
 import io.github.marcdvci.dryrun.core.Verdict
 import io.github.marcdvci.dryrun.core.cm
+import io.github.marcdvci.dryrun.state.Heard
 import io.github.marcdvci.dryrun.state.Page
+import io.github.marcdvci.dryrun.state.Planner
 import io.github.marcdvci.dryrun.state.Rehearsal
 import io.github.marcdvci.dryrun.state.RehearsalState
 import io.github.marcdvci.dryrun.state.Step
@@ -47,7 +51,7 @@ import io.github.marcdvci.dryrun.state.Step
 /** The width of the cue card, in dp. At its distance it covers about a third of the view. */
 const val CARD_WIDTH = 980
 
-/** Room for the longest question: six trips and a row of buttons. */
+/** Room for the longest question: five trips, the tile to describe a day, and a row of buttons. */
 const val CARD_HEIGHT = 700
 
 /**
@@ -55,7 +59,7 @@ const val CARD_HEIGHT = 700
  * finally what to move before the chair arrives.
  */
 @Composable
-fun Deck(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
+fun Deck(state: RehearsalState, rehearsal: Rehearsal, planner: Planner, onLeave: () -> Unit) {
     Card(CARD_WIDTH.dp, CARD_HEIGHT.dp) {
         when {
             state.step != Step.READY -> Looking(state)
@@ -63,6 +67,7 @@ fun Deck(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
             state.page == Page.TRIPS -> Trips(state, rehearsal, onLeave)
             state.page == Page.TRIP -> TripPage(state, rehearsal)
             state.page == Page.FIX -> Fix(state, rehearsal)
+            state.page == Page.DAY -> Day(state, rehearsal, planner)
             else -> Moves(state, rehearsal)
         }
     }
@@ -112,13 +117,15 @@ private val PICTURES = mapOf("standard" to R.drawable.chair_standard, "transit" 
 
 @Composable
 private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
-    Overline("${state.chair.name} chair · " + if (state.trips.size == 1) "1 trip of the day" else "${state.trips.size} trips of the day")
+    val count = if (state.trips.size == 1) "1 trip" else "${state.trips.size} trips"
+    Overline("${state.chair.name} chair · " + if (state.ownDay) "$count from your words" else "$count of an ordinary day")
     Headline(headline(state))
-    val rows = state.trips.indices.chunked(2)
+    // The trips, then one more tile: the way to describe a day of one's own.
+    val rows = (state.trips.indices + OWN_DAY).chunked(2)
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         for (pair in rows) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                for (i in pair) TripTile(state, i, rehearsal, Modifier.weight(1f))
+                for (i in pair) if (i == OWN_DAY) OwnDayTile(state, rehearsal, Modifier.weight(1f)) else TripTile(state, i, rehearsal, Modifier.weight(1f))
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -142,7 +149,12 @@ private fun TripTile(state: RehearsalState, i: Int, rehearsal: Rehearsal, modifi
             if (result != null) Mark(result.verdict, 40.dp) else CircularProgressIndicator(Modifier.size(40.dp))
             Column(Modifier.weight(1f)) {
                 Text(trip.name, color = Look.Paper, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(result?.let { Look.word(it.verdict) } ?: "Trying…", color = result?.let { Look.of(it.verdict) } ?: Look.Quiet, fontSize = 22.sp)
+                Text(
+                    (result?.let { Look.word(it.verdict) } ?: "Trying…") + (trip.note?.let { " · $it" } ?: ""),
+                    color = result?.let { Look.of(it.verdict) } ?: Look.Quiet,
+                    fontSize = 22.sp,
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -166,6 +178,79 @@ private fun Key() {
     }
 }
 
+private const val OWN_DAY = -1
+
+@Composable
+private fun OwnDayTile(state: RehearsalState, rehearsal: Rehearsal, modifier: Modifier) {
+    val title = if (state.ownDay) "Change your day" else "Describe your day"
+    Tile(title, rehearsal::describeDay, modifier.height(100.dp), accent = Look.Spike.copy(alpha = 0.6f), padding = PaddingValues(horizontal = 26.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth().align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text("+", color = Look.Spike, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Look.Paper, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("Your own trips, in your words", color = Look.Quiet, fontSize = 22.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * A day in the person's own words. They can type, or tap sentences built from the places this room has; the
+ * planner turns the words into trips between those places, and the engine drives them.
+ */
+@Composable
+private fun ColumnScope.Day(state: RehearsalState, rehearsal: Rehearsal, planner: Planner) {
+    Overline("Your day · in your own words")
+    Headline("Describe a day in the chair")
+    TextField(
+        value = state.words,
+        onValueChange = rehearsal::write,
+        modifier = Modifier.fillMaxWidth().height(150.dp),
+        textStyle = TextStyle(fontSize = 26.sp, lineHeight = 34.sp),
+        placeholder = { Text("Dad gets up at night for the toilet and naps on the sofa after lunch.", fontSize = 26.sp, lineHeight = 34.sp) },
+        enabled = !state.planning,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (pair in suggestions(state).chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (line in pair) {
+                    Tile(line, { rehearsal.add(line) }, padding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), enabled = !state.planning) {
+                        Text("+ $line", color = Look.Paper, fontSize = 23.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+    when {
+        state.planning ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                CircularProgressIndicator(Modifier.size(36.dp))
+                Body("Reading your day…")
+            }
+        state.heard == Heard.NO_PLACE -> Body("No place in this room came up. Use the names on the model: " + state.places.take(4).joinToString(", ") { it.name.lowercase() } + ".", Look.Tight)
+        state.heard == Heard.UNREACHABLE -> Body("The planner can't be reached right now, so the usual trips stay.", Look.Tight)
+    }
+    Actions {
+        Pill("Back", rehearsal::back, primary = false)
+        if (state.ownDay) Pill("Usual trips", rehearsal::usualDay, primary = false)
+        Spacer(Modifier.weight(1f))
+        Pill("Plan these trips", { rehearsal.planDay(planner) }, enabled = state.words.isNotBlank() && !state.planning)
+    }
+}
+
+/** Sentences to tap, made from what this room has, so a day can be told without a keyboard. */
+private fun suggestions(state: RehearsalState): List<String> {
+    val names = state.places.map { it.name.lowercase() }
+    fun has(vararg words: String) = names.firstOrNull { n -> words.any { it in n } }
+    return listOfNotNull(
+        has("toilet")?.let { "Up at night for the toilet." },
+        has("table", "desk")?.let { "Breakfast at the $it." },
+        has("sofa", "armchair")?.let { "A nap on the $it after lunch." },
+        has("window")?.let { "Reading by the $it." },
+        has("door")?.let { "Home through the $it." },
+    ).take(4)
+}
+
 private fun headline(state: RehearsalState): String {
     if (state.results.size < state.trips.size || state.trips.isEmpty()) return "Trying every trip"
     val stuck = state.results.count { it.verdict == Verdict.STUCK }
@@ -183,7 +268,7 @@ private fun ColumnScope.TripPage(state: RehearsalState, rehearsal: Rehearsal) {
     val i = state.selected ?: return
     val trip = state.trips.getOrNull(i) ?: return
     val result = state.results.getOrNull(i)
-    Overline("Trip ${i + 1} of ${state.trips.size} · ${state.chair.name} chair")
+    Overline("Trip ${i + 1} of ${state.trips.size} · " + (trip.note ?: "${state.chair.name} chair"))
     Headline(trip.name)
     state.done?.let { Done(it, state.room) }
     when {
