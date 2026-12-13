@@ -3,12 +3,14 @@ package io.github.marcdvci.dryrun.scene
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.resource.Material
+import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.core.Kind
 import io.github.marcdvci.dryrun.core.Obstacle
 import io.github.marcdvci.dryrun.core.Reach
 import io.github.marcdvci.dryrun.core.Room
 import io.github.marcdvci.dryrun.core.TripResult
 import io.github.marcdvci.dryrun.core.Verdict
+import io.github.marcdvci.dryrun.state.Page
 import io.github.marcdvci.dryrun.state.RehearsalState
 import io.github.marcdvci.dryrun.state.marks
 
@@ -23,13 +25,33 @@ class FloorDrawing(private val tape: Double, private val lift: Double) {
 
     fun update(state: RehearsalState, showReach: Boolean) {
         val room = state.room ?: return
-        val key = listOf(room, state.result, state.marks(), state.reach?.takeIf { showReach }, state.moved)
+        val advised = state.advice?.change?.takeIf { state.page == Page.FIX }
+        val key = listOf(room, state.result, state.marks(), state.reach?.takeIf { showReach }, state.moved, advised, state.touching.map { it.obstacle.id })
         if (key == drawn) return
         drawn = key
         furniture(room, state)
         route(state.result)
         marks(state)
         reach(state.reach.takeIf { showReach })
+        advice(advised)
+        touching(room, state.touching.map { it.obstacle.id }.toSet())
+    }
+
+    /** The piece a fix is about, in blue: where it stands, and where it would go. */
+    private fun advice(change: Change?) {
+        val piece = (change as? Change.Move)?.obstacle ?: (change as? Change.Remove)?.obstacle
+        layer("advice", Palette.tape(Palette.MOVED)) {
+            piece?.let { outline(it.hull.points, tape * 1.8, lift + 0.005) }
+            (change as? Change.Move)?.let { outline(it.after.hull.points, tape, lift + 0.005) }
+            (change as? Change.Remove)?.let { cross(it.obstacle.centre, 0.45, tape * 1.6, lift + 0.006) }
+        }
+    }
+
+    /** What the chair is pressing against, in red, for as long as it is held there. */
+    private fun touching(room: Room, ids: Set<String>) {
+        layer("touching", Palette.tape(Palette.STUCK)) {
+            room.obstacles.filter { it.id in ids }.forEach { outline(it.hull.points, tape * 1.8, lift + 0.007) }
+        }
     }
 
     private fun furniture(room: Room, state: RehearsalState) {

@@ -32,6 +32,8 @@ class RehearsalScene {
     private var toy: ChairRig? = null
     private var labels: List<Entity> = emptyList()
     private var pose = Pose(0.0, 0.0, 0.0)
+    private var sounds: ChairSounds? = null
+    private var real = true
 
     fun attach(content: SpatialViewContent, deck: Entity?, labels: List<Entity>) {
         content.addEntity(stage)
@@ -41,8 +43,9 @@ class RehearsalScene {
         floor.addChild(drawing.root)
         stage.addChild(stand)
         deck?.let {
-            it.transform.setPosition(Vector3(-0.82f, 1.45f, -1.15f))
-            it.transform.setEulerAngles(EulerAngles(0f, 34f, 0f))
+            // Behind the miniature and just above it, square to the person: look up to read, down to push.
+            it.transform.setPosition(Vector3(STAND_ASIDE, CARD_FOOT, CARD_AHEAD))
+            it.transform.setScaleVector(Vector3(CARD_SCALE))
             stage.addChild(it)
         }
         this.labels = labels
@@ -55,6 +58,7 @@ class RehearsalScene {
     }
 
     fun furnish(scan: ScannedRoom, real: Boolean) {
+        this.real = real
         miniature?.root?.destroy(true)
         floor.transform.setPosition(Vector3(0f, scan.floorHeight.toFloat(), 0f))
         val model = Miniature(scan)
@@ -80,7 +84,15 @@ class RehearsalScene {
         lifeSize = big
         toy = small
         place(pose)
+        // The sounds come from the chair being watched: the full-size one in a real room, the toy on the sample flat.
+        val sounds = sounds ?: runCatching { ChairSounds() }.getOrNull()?.also { this.sounds = it }
+        sounds?.follow(if (real) big.root else small.root)
     }
+
+    /** The chair has just met something. */
+    fun knock() = sounds?.knock()
+
+    fun tick(seconds: Double) = sounds?.tick(seconds)
 
     fun place(p: Pose) {
         pose = p
@@ -91,6 +103,7 @@ class RehearsalScene {
     fun roll(push: Push) {
         lifeSize?.roll(push)
         toy?.roll(push)
+        sounds?.rolled(push.rolled, push.turned)
     }
 
     fun update(state: RehearsalState) {
@@ -133,6 +146,7 @@ class RehearsalScene {
     }
 
     fun destroy() {
+        sounds?.stop()
         stage.destroy(true)
     }
 
@@ -144,5 +158,10 @@ class RehearsalScene {
         /** Tipped toward the person, like a drafting table. */
         const val STAND_TILT = 24f
         const val LABEL_LIFT = 0.42
+
+        /** The foot of the cue card: clear of the far edge of the miniature, which the tilt raises to 1.27 m. */
+        const val CARD_FOOT = 1.36f
+        const val CARD_AHEAD = -1.52f
+        const val CARD_SCALE = 1.9f
     }
 }

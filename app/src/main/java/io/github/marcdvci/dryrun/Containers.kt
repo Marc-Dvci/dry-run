@@ -16,6 +16,6 @@ const val HOME = "home"
 /** The containers of the app: a home window, and a Stage that lays the rehearsal over the real room. */
 fun dryRun(scope: SpatialAppScope) =
     with(scope) {
-        DefaultWindowContainer { PicoTheme { HomeWindow(Modifier.windowConstraints(width = 1120.dp, height = 720.dp)) } }
+        DefaultWindowContainer { PicoTheme { HomeWindow(Modifier.windowConstraints(width = 1180.dp, height = 700.dp)) } }
         Stage(id = STAGE, immersion = Immersion(default = 0, min = 0, max = 0)) { PicoTheme { RehearsalStage() } }
     }

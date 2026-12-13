@@ -37,9 +37,19 @@ enum class Step {
     READY,
 }
 
+/** The question the card is asking. One at a time, in this order, and each has a way back. */
+enum class Page {
+    CHAIR,
+    TRIPS,
+    TRIP,
+    FIX,
+    MOVES,
+}
+
 /** Everything the windows and the Stage show. The moving chair is kept apart, in [Rehearsal.pose]. */
 data class RehearsalState(
     val step: Step = Step.WELCOME,
+    val page: Page = Page.CHAIR,
     val real: Boolean = true,
     val chair: Chair = Chair.STANDARD,
     val scan: ScannedRoom? = null,
@@ -55,6 +65,8 @@ data class RehearsalState(
     val working: Boolean = false,
     val touching: List<Contact> = emptyList(),
     val found: Map<String, Int> = emptyMap(),
+    /** The change just made by "Try it", shown once on the trip it was for. */
+    val done: Change? = null,
 ) {
     val result
         get() = selected?.let(results::getOrNull)
@@ -74,6 +86,21 @@ data class RehearsalState(
 
     val worst: Verdict?
         get() = results.maxOfOrNull { it.verdict }
+
+    /** What to do to the room before the chair arrives: every piece taken away or slid since the scan. */
+    val moves: List<Change>
+        get() {
+            val before = scan?.room ?: return emptyList()
+            val now = room ?: return emptyList()
+            val taken = before.obstacles.filter { now[it.id] == null }.map { Change.Remove(it) }
+            val slid =
+                now.obstacles.mapNotNull { o ->
+                    val was = before[o.id] ?: return@mapNotNull null
+                    val by = o.centre - was.centre
+                    if (by.length() < 0.01) null else Change.Move(was, by, o)
+                }
+            return taken + slid
+        }
 }
 
 /**
@@ -99,7 +126,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     /** [real] is false for a flat that is not the one around the person. */
     fun enter(scan: ScannedRoom, real: Boolean = true) {
-        mutable.update { RehearsalState(step = Step.READY, real = real, chair = it.chair, scan = scan, room = scan.room, working = true) }
+        mutable.update { RehearsalState(step = Step.READY, page = Page.CHAIR, real = real, chair = it.chair, scan = scan, room = scan.room, working = true) }
         analyse(placeChair = true)
     }
 
@@ -110,11 +137,25 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     fun rehearseIn(real: Boolean) = mutable.update { it.copy(real = real) }
 
+    /** Picks the chair and moves on to the trips. */
     fun choose(chair: Chair) {
-        if (chair == state.value.chair) return
-        mutable.update { it.copy(chair = chair) }
-        if (state.value.room != null) analyse()
+        val changed = chair != state.value.chair
+        mutable.update { it.copy(chair = chair, page = Page.TRIPS, selected = null, playing = false, done = null) }
+        if (changed && state.value.room != null) analyse(select = null)
     }
+
+    fun showMoves() = mutable.update { it.copy(page = Page.MOVES, selected = null, playing = false, done = null) }
+
+    /** One question back. */
+    fun back() =
+        mutable.update {
+            when (it.page) {
+                Page.CHAIR -> it
+                Page.TRIPS -> it.copy(page = Page.CHAIR)
+                Page.TRIP, Page.MOVES -> it.copy(page = Page.TRIPS, selected = null, playing = false, done = null)
+                Page.FIX -> it.copy(page = Page.TRIP, done = null)
+            }
+        }
 
     /** Moves the chair by hand. [grip] is the held point in the chair's frame, [drag] a move over the floor. */
     fun push(grip: Vec2, drag: Vec2): Push? {
@@ -148,13 +189,21 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     fun putBack() {
         val scan = state.value.scan ?: return
-        mutable.update { it.copy(room = scan.room, advice = null) }
+        mutable.update { it.copy(room = scan.room, advice = null, done = null) }
         analyse()
     }
 
     fun select(index: Int?) {
         val result = index?.let(state.value.results::getOrNull)
-        mutable.update { it.copy(selected = index, playing = result?.drive != null, advice = null) }
+        mutable.update {
+            it.copy(
+                selected = index,
+                playing = result?.drive != null,
+                page = if (index == null) Page.TRIPS else Page.TRIP,
+                advice = it.advice?.takeIf { a -> a.trip == result?.trip },
+                done = if (index == it.selected) it.done else null,
+            )
+        }
         result?.drive?.poses?.firstOrNull()?.let { mutablePose.value = it }
     }
 
@@ -182,7 +231,8 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         val room = s.room ?: return
         val index = s.selected?.takeIf { s.results[it].verdict != Verdict.CLEAR } ?: s.results.indexOfFirst { it.verdict == s.worst }
         val result = s.results.getOrNull(index) ?: return
-        mutable.update { it.copy(adviceWanted = true, working = true, selected = index, playing = false) }
+        if (s.advice?.trip == result.trip) return mutable.update { it.copy(page = Page.FIX, selected = index, playing = false) }
+        mutable.update { it.copy(adviceWanted = true, working = true, selected = index, playing = false, page = Page.FIX, done = null) }
         analysis?.cancel()
         analysis =
             scope.launch {
@@ -196,10 +246,11 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         val keep = state.value.selected
         mutable.update { s ->
             val room = s.room ?: return@update s
+            val shown = s.copy(page = Page.TRIP, done = change)
             when (change) {
-                is Change.Move -> s.copy(room = room.with(change.after))
-                is Change.Remove -> s.copy(room = room.without(change.obstacle.id))
-                is Change.OtherChair -> s.copy(chair = change.chair)
+                is Change.Move -> shown.copy(room = room.with(change.after))
+                is Change.Remove -> shown.copy(room = room.without(change.obstacle.id))
+                is Change.OtherChair -> shown.copy(chair = change.chair)
             }
         }
         analyse(select = keep, show = true)
@@ -207,7 +258,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     private fun analyse(placeChair: Boolean = false, select: Int? = state.value.selected, show: Boolean = false) {
         analysis?.cancel()
-        mutable.update { it.copy(working = true, playing = false, adviceWanted = false, advice = null) }
+        mutable.update { it.copy(working = true, playing = false, adviceWanted = false, advice = null, results = emptyList()) }
         analysis =
             scope.launch {
                 val s = state.value

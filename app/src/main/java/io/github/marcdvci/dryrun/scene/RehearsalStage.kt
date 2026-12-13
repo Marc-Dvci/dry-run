@@ -38,6 +38,7 @@ import io.github.marcdvci.dryrun.sense.RoomScanner
 import io.github.marcdvci.dryrun.state.MAX_MARKS
 import io.github.marcdvci.dryrun.state.Step
 import io.github.marcdvci.dryrun.state.marks
+import io.github.marcdvci.dryrun.ui.CARD_WIDTH
 import io.github.marcdvci.dryrun.ui.Deck
 import io.github.marcdvci.dryrun.ui.SqueezeLabel
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,7 @@ fun RehearsalStage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scene = remember { RehearsalScene() }
-    val deckSize = panelSize(560.dp, Dp.Unspecified)
+    val deckSize = panelSize(CARD_WIDTH.dp, Dp.Unspecified)
     val labelSize = panelSize(Dp.Unspecified, Dp.Unspecified)
     var content by remember { mutableStateOf<SpatialViewContent?>(null) }
 
@@ -90,6 +91,22 @@ fun RehearsalStage() {
         rehearsal.onRoll = scene::roll
     }
     LaunchedEffect(Unit) { rehearsal.pose.collect { scene.place(it) } }
+
+    // A knock each time the chair meets something new, and the rolling sound kept in step with its speed.
+    val touching = state.touching.map { it.obstacle.id }.toSet()
+    var touched by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(touching) {
+        if ((touching - touched).isNotEmpty()) scene.knock()
+        touched = touching
+    }
+    LaunchedEffect(Unit) {
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            scene.tick((now - last) / 1e9)
+            last = now
+        }
+    }
 
     // Plays the selected trip at an easy walking pace, slower where it is tight.
     LaunchedEffect(state.selected, state.playing) {
@@ -146,7 +163,8 @@ fun RehearsalStage() {
             },
         update = { _, _ -> if (state.step == Step.READY) scene.update(state) },
         attachments = {
-            AttachmentPanel(id = DECK, size = deckSize, alignment = AttachmentPanelComponent.Alignment.CENTER) {
+            // Anchored by its foot, so a longer question grows upward and never covers the model.
+            AttachmentPanel(id = DECK, size = deckSize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
                 val now by rehearsal.state.collectAsState()
                 PicoTheme { Deck(now, rehearsal, onLeave = { scope.launch { context.openWindowContainer(HOME); closeStage() } }) }
             }

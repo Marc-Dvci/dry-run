@@ -23,6 +23,9 @@ object Look {
     val Stuck = Color(0xFFFF4B3E)
     val Moved = Color(0xFF5AA9FF)
 
+    /** Spike tape: what stage managers mark the set with. Used for the small capital lines. */
+    val Spike = Color(0xFF8FD3E8)
+
     fun of(v: Verdict) =
         when (v) {
             Verdict.CLEAR -> Clear
