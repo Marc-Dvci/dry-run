@@ -30,7 +30,13 @@ describe("a question", () => {
   it("is answered with checked trips and the model that chose them", async () => {
     const { status, body } = await setup().send(post(asked));
     assert.equal(status, 200);
-    assert.deepEqual(body, { trips: [{ from: "p1", to: "p2", when: "after lunch" }], model: "qwen3.7-max" });
+    assert.deepEqual(body, { trips: [{ from: "p1", to: "p2", when: "after lunch" }], stays: [], model: "qwen3.7-max" });
+  });
+
+  it("is told which furniture must stay", async () => {
+    const answer = '{"trips":[],"stays":[{"piece":"f1","said":"The sofa stays"}]}';
+    const { body } = await setup(answer).send(post({ ...asked, words: "The sofa stays.", furniture: [{ name: "sofa" }, { name: " " }, 4] }));
+    assert.deepEqual([body.trips, body.stays], [[], ["f1"]]);
   });
 
   it("gets no trips when the model answers with something else", async () => {
