@@ -542,7 +542,7 @@ private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
 }
 
 const val TRAY_WIDTH = 760
-const val TRAY_HEIGHT = 270
+const val TRAY_HEIGHT = 290
 
 /**
  * The tray in front of the person in the chair: where the trip goes, what stopped it, the way out, and a pad to drive
@@ -608,6 +608,7 @@ private fun DrivePad(onPad: (Vec2) -> Unit) {
     DisposableEffect(Unit) { onDispose { onPad(Vec2.ZERO) } }
     Canvas(
         Modifier.size(PAD.dp)
+            .clip(CircleShape)
             .spatialHoverEffect()
             .semantics { contentDescription = "Drive pad. Push ahead to roll, aside to turn." }
             .pointerInput(Unit) {
@@ -636,7 +637,7 @@ private fun DrivePad(onPad: (Vec2) -> Unit) {
     }
 }
 
-private const val PAD = 216
+private const val PAD = 232
 
 /** The sign that stands on a tight spot of the real floor. */
 @Composable
