@@ -1,7 +1,9 @@
 package io.github.marcdvci.dryrun.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,28 +19,47 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
+import com.pico.spatial.ui.design.TextFieldDefaults
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.platform.SpatialSoundEffect
 import io.github.marcdvci.dryrun.R
+import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.text.Words
-import io.github.marcdvci.dryrun.text.neighbour
+import io.github.marcdvci.dryrun.text.landmark
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Room
 import io.github.marcdvci.dryrun.core.Squeeze
 import io.github.marcdvci.dryrun.core.TripResult
+import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
 import io.github.marcdvci.dryrun.core.cm
 import io.github.marcdvci.dryrun.state.Heard
@@ -64,6 +85,8 @@ fun Deck(state: RehearsalState, rehearsal: Rehearsal, planner: Planner, onLeave:
         when {
             state.step != Step.READY -> Looking(state)
             state.page == Page.CHAIR -> Chairs(state, rehearsal)
+            state.page == Page.SIZE -> Size(state, rehearsal)
+            state.page == Page.BED -> Bed(state, rehearsal)
             state.page == Page.TRIPS -> Trips(state, rehearsal, onLeave)
             state.page == Page.TRIP -> TripPage(state, rehearsal)
             state.page == Page.FIX -> Fix(state, rehearsal)
@@ -93,23 +116,127 @@ private fun ColumnScope.Chairs(state: RehearsalState, rehearsal: Rehearsal) {
     Overline(if (state.real) "Your room is ready" else "Sample flat")
     Headline("Which chair is coming home?")
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        for (c in Chair.ALL) {
-            Tile(c.name + " chair, " + Words.chair(c), { rehearsal.choose(c) }, Modifier.weight(1f).height(360.dp), selected = c.id == state.chair.id) {
-                val ink = if (c.id == state.chair.id) Look.Ink else Look.Paper
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Image(
-                        painterResource(PICTURES.getValue(c.id)),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxWidth().height(200.dp),
-                        contentScale = ContentScale.Fit,
-                    )
+        for (model in Chair.ALL) {
+            val current = model.id == state.chair.id
+            // The one chosen last may have been given a size of its own.
+            val c = if (current) state.chair else model
+            Tile(c.name + " chair, " + Words.chair(c), { rehearsal.choose(c) }, Modifier.weight(1f).height(330.dp), selected = current) {
+                val ink = if (current) Look.Ink else Look.Paper
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Picture(PICTURES.getValue(c.id), 180)
                     Text(c.name, color = ink, fontSize = 31.sp, fontWeight = FontWeight.SemiBold)
                     Text("${cm(c.width)} × ${cm(c.length)} cm", color = ink.copy(alpha = 0.72f), fontSize = 24.sp)
                 }
             }
         }
     }
-    Quiet(Chair.ALL.first { it.id == state.chair.id }.description + ".")
+    Actions {
+        Box(Modifier.weight(1f)) { Quiet(state.chair.description + ".") }
+        Pill("Another size", rehearsal::askSize, primary = false)
+    }
+}
+
+@Composable
+private fun Picture(picture: Int, height: Int) =
+    Image(painterResource(picture), contentDescription = null, modifier = Modifier.fillMaxWidth().height(height.dp), contentScale = ContentScale.Fit)
+
+/** The size of a chair that is not one of the three, a centimetre at a time. */
+@Composable
+private fun ColumnScope.Size(state: RehearsalState, rehearsal: Rehearsal) {
+    val chair = state.sizing ?: return
+    Overline("${chair.name} chair")
+    Headline("What size is yours?")
+    Stepper("Width", "At the widest point, over the wheels", cm(chair.width), { rehearsal.resize(wider = -0.01) }, { rehearsal.resize(wider = 0.01) })
+    Stepper("Length", "From the back wheels to the footrests", cm(chair.length), { rehearsal.resize(longer = -0.01) }, { rehearsal.resize(longer = 0.01) })
+    Actions {
+        Pill("Back", rehearsal::back, primary = false)
+        Spacer(Modifier.weight(1f))
+        Pill("Use this size", rehearsal::keepSize)
+    }
+}
+
+@Composable
+private fun Stepper(name: String, how: String, value: Int, less: () -> Unit, more: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Kit.TileCorner)).background(Kit.Raised).padding(horizontal = 30.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Lead(name)
+            Quiet(how)
+        }
+        Round("−", "$name, one centimetre less", less)
+        Text("$value cm", Modifier.width(150.dp), color = Look.Paper, fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Round("+", "$name, one centimetre more", more)
+    }
+}
+
+@Composable
+private fun Round(sign: String, label: String, onClick: () -> Unit) =
+    Tile(label, onClick, Modifier.size(88.dp), padding = PaddingValues(0.dp)) {
+        Text(sign, Modifier.align(Alignment.Center), color = Look.Paper, fontSize = 40.sp, fontWeight = FontWeight.SemiBold)
+    }
+
+/** Asked only in a room where the scan found no bed: the chair rarely comes home alone. */
+@Composable
+private fun ColumnScope.Bed(state: RehearsalState, rehearsal: Rehearsal) {
+    Overline("${state.chair.name} chair · " + if (state.bed == null) "no bed in this room" else "hospital bed")
+    when {
+        state.placing -> {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                CircularProgressIndicator(Modifier.size(56.dp))
+                Headline("Finding a place for the bed")
+            }
+            Body("Along every wall, until each trip of the day still passes.")
+        }
+        state.bed != null -> {
+            Headline("Is this the place for the bed?")
+            Body("Slide it on the model, or take hold of it in the room. Every trip is driven again when you let go.")
+            Trips(state)
+            Actions {
+                Pill("Take it out", rehearsal::noBed, primary = false)
+                Pill("Turn it", rehearsal::turnBed, primary = false)
+                Spacer(Modifier.weight(1f))
+                Pill("It stays here", { rehearsal.showTrips() })
+            }
+        }
+        else -> {
+            Headline("Does a bed have to go here too?")
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Tile("A hospital bed. " + BED_SIZE, rehearsal::bringBed, Modifier.weight(1f).height(330.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Picture(R.drawable.bed, 180)
+                        Text("A hospital bed", color = Look.Paper, fontSize = 31.sp, fontWeight = FontWeight.SemiBold)
+                        Text(BED_SIZE, color = Look.Quiet, fontSize = 24.sp)
+                    }
+                }
+                Tile("Only the chair. " + Words.chair(state.chair), rehearsal::noBed, Modifier.weight(1f).height(330.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Picture(PICTURES.getValue(state.chair.id), 180)
+                        Text("Only the chair", color = Look.Paper, fontSize = 31.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${cm(state.chair.width)} × ${cm(state.chair.length)} cm", color = Look.Quiet, fontSize = 24.sp)
+                    }
+                }
+            }
+            if (state.noRoomForBed) Body("No stretch of wall in this room is long enough for a hospital bed.", Look.Tight)
+            else Actions { Pill("Back", rehearsal::back, primary = false) }
+        }
+    }
+}
+
+private val BED_SIZE = "${cm(CareBed.WIDTH)} × ${cm(CareBed.LENGTH)} cm"
+
+/** How the day goes with the bed where it stands, in one line. */
+@Composable
+private fun Trips(state: RehearsalState) {
+    val done = !state.working && state.results.isNotEmpty()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (done) Mark(state.worst ?: Verdict.CLEAR, 44.dp) else CircularProgressIndicator(Modifier.size(44.dp))
+        Lead(headline(state), if (done) Look.of(state.worst ?: Verdict.CLEAR) else Look.Paper)
+    }
+    val stuck = state.results.filter { it.verdict != Verdict.CLEAR }
+    if (done && stuck.isNotEmpty()) Quiet(stuck.joinToString(", ") { it.trip.name })
 }
 
 /** Each chair rendered from the model the rehearsal uses, all from the same camera, so their sizes compare. */
@@ -118,11 +245,15 @@ private val PICTURES = mapOf("standard" to R.drawable.chair_standard, "transit" 
 @Composable
 private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLeave: () -> Unit) {
     val count = if (state.trips.size == 1) "1 trip" else "${state.trips.size} trips"
-    Overline("${state.chair.name} chair · " +
+    Overline("${state.chair.name} · " +
             when {
                 state.heard == Heard.BY_NAME -> "$count, matched by name on the headset"
                 state.ownDay -> "$count from your words"
                 else -> "$count of an ordinary day"
+            } + when (state.stays.size) {
+                0 -> ""
+                1 -> " · the ${state.stays.first()} stays"
+                else -> " · ${state.stays.size} pieces stay"
             })
     Headline(headline(state))
     // The trips, then one more tile: the way to describe a day of one's own.
@@ -135,11 +266,15 @@ private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLea
             }
         }
     }
-    if (rows.size <= 2) Key()
+    if (rows.size <= 2) Key() else Quiet("Tap a trip to watch it. Slide furniture on the model to try another layout.")
     val moves = state.moves.size
     Actions {
-        Pill("Change chair", rehearsal::back, primary = false)
-        if (moves > 0) Pill("Moving list · $moves", rehearsal::showMoves, primary = false)
+        if (state.bed == null) Pill("Change chair", rehearsal::back, primary = false, narrow = moves > 0)
+        else {
+            Pill("Chair", rehearsal::back, primary = false, narrow = true)
+            Pill("Bed", rehearsal::showBed, primary = false, narrow = true)
+        }
+        if (moves > 0) Pill("Moving list · $moves", rehearsal::showMoves, primary = false, narrow = true)
         Spacer(Modifier.weight(1f))
         Pill("Finish", onLeave, primary = state.results.size == state.trips.size && state.worst == Verdict.CLEAR, sound = SpatialSoundEffect.OpClose)
     }
@@ -149,7 +284,7 @@ private fun ColumnScope.Trips(state: RehearsalState, rehearsal: Rehearsal, onLea
 private fun TripTile(state: RehearsalState, i: Int, rehearsal: Rehearsal, modifier: Modifier) {
     val trip = state.trips[i]
     val result = state.results.getOrNull(i)
-    Tile(trip.name + (result?.let { ", " + Look.word(it.verdict).lowercase() } ?: ""), { rehearsal.select(i) }, modifier.height(100.dp), enabled = result != null, padding = PaddingValues(horizontal = 26.dp, vertical = 12.dp)) {
+    Tile(trip.name + (result?.let { ", " + Look.word(it.verdict).lowercase() } ?: ""), { rehearsal.select(i) }, modifier.height(96.dp), enabled = result != null, padding = PaddingValues(horizontal = 26.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             if (result != null) Mark(result.verdict, 40.dp) else CircularProgressIndicator(Modifier.size(40.dp))
             Column(Modifier.weight(1f)) {
@@ -188,7 +323,7 @@ private const val OWN_DAY = -1
 @Composable
 private fun OwnDayTile(state: RehearsalState, rehearsal: Rehearsal, modifier: Modifier) {
     val title = if (state.ownDay) "Change your day" else "Describe your day"
-    Tile(title, rehearsal::describeDay, modifier.height(100.dp), accent = Look.Spike.copy(alpha = 0.6f), padding = PaddingValues(horizontal = 26.dp, vertical = 12.dp)) {
+    Tile(title, rehearsal::describeDay, modifier.height(96.dp), accent = Look.Spike.copy(alpha = 0.6f), padding = PaddingValues(horizontal = 26.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth().align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Text("+", color = Look.Spike, fontSize = 44.sp, fontWeight = FontWeight.Bold)
             Column(Modifier.weight(1f)) {
@@ -214,6 +349,8 @@ private fun ColumnScope.Day(state: RehearsalState, rehearsal: Rehearsal, planner
         textStyle = TextStyle(color = Look.Paper, fontSize = 26.sp, lineHeight = 34.sp),
         placeholder = { Text("For example: up for the toilet at night, a nap on the sofa after lunch", color = Look.Quiet, fontSize = 26.sp, lineHeight = 34.sp) },
         enabled = !state.planning,
+        // The field has colours of its own and lets them win over the style: dark text, unless told otherwise.
+        colors = TextFieldDefaults.textFieldColors(textColor = Look.Paper, backgroundColor = Kit.Raised, focusedColor = Kit.Line, placeholderColor = Look.Quiet),
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (pair in suggestions(state).chunked(2)) {
@@ -246,13 +383,15 @@ private fun ColumnScope.Day(state: RehearsalState, rehearsal: Rehearsal, planner
 /** Sentences to tap, made from what this room has, so a day can be told without a keyboard. */
 private fun suggestions(state: RehearsalState): List<String> {
     val names = state.places.map { it.name.lowercase() }
-    fun has(vararg words: String) = names.firstOrNull { n -> words.any { it in n } }
+    fun has(vararg words: String) = words.firstNotNullOfOrNull { w -> names.firstOrNull { w in it } }
+    val seat = has("sofa", "armchair")
     return listOfNotNull(
         has("toilet")?.let { "Up at night for the toilet." },
         has("table", "desk")?.let { "Breakfast at the $it." },
-        has("sofa", "armchair")?.let { "A nap on the $it after lunch." },
+        seat?.let { "A nap on the $it after lunch." },
+        seat?.takeIf { it in state.loose }?.let { "The $it can't be moved." },
         has("window")?.let { "Reading by the $it." },
-        has("door")?.let { "Home through the $it." },
+        has("door")?.let { if (it.last().isDigit()) "Home through $it." else "Home through the $it." },
     ).take(4)
 }
 
@@ -299,6 +438,7 @@ private fun ColumnScope.TripPage(state: RehearsalState, rehearsal: Rehearsal) {
         Pill("Watch again", { rehearsal.select(i) }, primary = false, enabled = result?.drive != null)
         Spacer(Modifier.weight(1f))
         if (result != null && result.verdict != Verdict.CLEAR) Pill("Find a fix", rehearsal::askForAdvice)
+        else if (result != null && i + 1 in state.results.indices) Pill("Next trip", { rehearsal.select(i + 1) })
         else if (state.moves.isNotEmpty()) Pill("Moving list", rehearsal::showMoves)
     }
 }
@@ -311,7 +451,7 @@ private fun Done(change: Change, room: Room?) {
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Mark(Verdict.CLEAR, 36.dp)
-        Body("Done: " + Words.change(change, (change as? Change.Move)?.let { m -> room?.let { neighbour(it, m) } }).replaceFirstChar { it.lowercase() } + ". Added to the moving list.")
+        Body("Done: " + Words.change(change, room?.let { landmark(it, change) }).replaceFirstChar { it.lowercase() } + ". Added to the moving list.")
     }
 }
 
@@ -351,8 +491,7 @@ private fun ColumnScope.Fix(state: RehearsalState, rehearsal: Rehearsal) {
             Actions { Pill("Back", rehearsal::back, primary = false) }
         }
         else -> {
-            val toward = (advice.change as? Change.Move)?.let { state.room?.let { r -> neighbour(r, it) } }
-            Headline(Words.change(advice.change, toward), Look.Moved)
+            Headline(Words.change(advice.change, state.room?.let { landmark(it, advice.change) }), Look.Moved)
             Marked(advice.after.verdict) {
                 Lead("Then ${advice.trip.name} " + if (advice.after.verdict == Verdict.CLEAR) "passes" else "passes, but only just", Look.of(advice.after.verdict))
                 if (advice.change is Change.Move) Body("No other trip gets worse.")
@@ -374,12 +513,11 @@ private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
     if (moves.isEmpty()) Body("Nothing to move yet. Find a fix for a trip, or slide furniture on the model by hand.")
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         moves.forEachIndexed { n, change ->
-            val toward = (change as? Change.Move)?.let { m -> state.room?.let { neighbour(it, m) } }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 Box(Modifier.size(56.dp).clip(CircleShape).background(Look.Moved), contentAlignment = Alignment.Center) {
                     Text("${n + 1}", color = Look.Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 }
-                Lead(Words.change(change, toward))
+                Lead(Words.change(change, state.room?.let { landmark(it, change) }))
             }
         }
     }
@@ -403,36 +541,102 @@ private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
     }
 }
 
-const val TRAY_WIDTH = 720
+const val TRAY_WIDTH = 760
 const val TRAY_HEIGHT = 270
 
-/** The tray in front of the person in the chair: where the trip goes, what stopped it, and the way out. */
+/**
+ * The tray in front of the person in the chair: where the trip goes, what stopped it, the way out, and a pad to drive
+ * the chair oneself. [onPad] is told how far the pad is pushed, ahead and to the right.
+ */
 @Composable
-fun Tray(state: RehearsalState, rehearsal: Rehearsal) {
+fun Tray(state: RehearsalState, rehearsal: Rehearsal, onPad: (Vec2) -> Unit) {
     val result = state.result ?: return
-    val halted = !state.playing && state.touching.isNotEmpty()
+    val halted = !state.playing && !state.byHand && state.touching.isNotEmpty()
     // Of all the spots that are too narrow, the one the chair is now pressed against.
     val here = result.squeezes.filter { it.verdict == Verdict.STUCK }.maxByOrNull { s -> s.between.count { b -> state.touching.any { it.obstacle.id == b.id } } }
-    Column(
-        Modifier.size(TRAY_WIDTH.dp, TRAY_HEIGHT.dp).clip(RoundedCornerShape(Kit.Corner)).background(Kit.Ground).padding(horizontal = 38.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Row(
+        Modifier.size(TRAY_WIDTH.dp, TRAY_HEIGHT.dp).clip(RoundedCornerShape(Kit.Corner)).background(Kit.Ground).padding(start = 38.dp, top = 26.dp, bottom = 26.dp, end = 26.dp),
+        horizontalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Overline(result.trip.name)
-        when {
-            state.playing -> Lead("On the way")
-            halted -> {
-                Lead(here?.let { "Stuck " + Words.between(it).replaceFirstChar { c -> c.lowercase() } } ?: "Stuck here", Look.Stuck)
-                here?.let { Quiet(Words.squeeze(it)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Overline(if (state.byHand) "You are driving" else result.trip.name)
+            when {
+                state.byHand -> ByHand(state)
+                state.playing -> {
+                    Lead("On the way")
+                    Quiet("Push the pad to take over.")
+                }
+                halted -> {
+                    Lead(here?.let { Words.between(it) } ?: "Stuck here", Look.Stuck)
+                    here?.let { Quiet(Words.squeeze(it)) }
+                }
+                else -> Lead("Arrived", Look.of(result.verdict))
             }
-            else -> Lead("Arrived", Look.of(result.verdict))
+            Actions {
+                Pill("Again", rehearsal::sit, primary = false, narrow = true)
+                Pill("Get out", rehearsal::stand, narrow = true)
+            }
         }
-        Actions {
-            Pill("Again", rehearsal::sit, primary = false)
-            Spacer(Modifier.weight(1f))
-            Pill("Get out of the chair", rehearsal::stand)
+        DrivePad(onPad)
+    }
+}
+
+@Composable
+private fun ByHand(state: RehearsalState) {
+    val caught = state.caught?.takeIf { it.opening != null && it.verdict != Verdict.CLEAR }
+    val touched = state.touching.firstOrNull()?.obstacle
+    when {
+        caught != null && touched != null -> {
+            Lead(Words.between(caught), Look.of(caught.verdict))
+            Quiet(Words.squeeze(caught))
+        }
+        touched != null -> {
+            Lead("Touching the ${touched.name}", Look.Stuck)
+            Quiet("Back off, or turn away from it.")
+        }
+        else -> {
+            Lead("Free to roll")
+            Quiet("Pad or wheels: push ahead to roll.")
         }
     }
 }
+
+/** A round pad under one finger or one pinch: push ahead to roll, aside to turn, let go to stop. */
+@Composable
+private fun DrivePad(onPad: (Vec2) -> Unit) {
+    var push by remember { mutableStateOf(Offset.Zero) }
+    DisposableEffect(Unit) { onDispose { onPad(Vec2.ZERO) } }
+    Canvas(
+        Modifier.size(PAD.dp)
+            .spatialHoverEffect()
+            .semantics { contentDescription = "Drive pad. Push ahead to roll, aside to turn." }
+            .pointerInput(Unit) {
+                val reach = size.width * 0.32f
+                fun tell(to: Offset) {
+                    push = to.getDistance().let { if (it > reach) to * (reach / it) else to }
+                    onPad(Vec2((push.x / reach).toDouble(), (-push.y / reach).toDouble()))
+                }
+                detectDragGestures(onDragEnd = { tell(Offset.Zero) }, onDragCancel = { tell(Offset.Zero) }) { change, by ->
+                    change.consume()
+                    tell(push + by)
+                }
+            }
+    ) {
+        val r = size.minDimension / 2
+        drawCircle(Kit.Raised, r)
+        drawCircle(Look.Spike.copy(alpha = 0.6f), r - 2.dp.toPx(), style = Stroke(3.dp.toPx()))
+        // An arrow for each way the chair goes.
+        for (turn in 0 until 4) rotate(turn * 90f) {
+            val tip = Offset(center.x, r * 0.17f)
+            val w = r * 0.13f
+            drawPath(Path().apply { moveTo(tip.x - w, tip.y + w); lineTo(tip.x, tip.y); lineTo(tip.x + w, tip.y + w) }, Look.Paper, style = Stroke(r * 0.055f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        drawCircle(Look.Paper, r * 0.34f, center + push)
+        drawCircle(Look.Ink.copy(alpha = 0.22f), r * 0.21f, center + push, style = Stroke(r * 0.035f))
+    }
+}
+
+private const val PAD = 216
 
 /** The sign that stands on a tight spot of the real floor. */
 @Composable

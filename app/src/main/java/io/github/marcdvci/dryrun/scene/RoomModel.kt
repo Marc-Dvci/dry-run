@@ -8,6 +8,7 @@ import com.pico.spatial.core.ecs.ModelEntity
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
+import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Kind
 import io.github.marcdvci.dryrun.core.Obstacle
 import io.github.marcdvci.dryrun.core.Room
@@ -34,6 +35,9 @@ class RoomModel(private val scan: ScannedRoom, private val size: Size) {
     val root = Entity()
     val drawing = FloorDrawing(size.tape, size.lift)
     private val furniture = HashMap<String, Entity>()
+
+    /** The bed that came with the chair. The scan knows nothing of it. */
+    private var bed: BedModel? = null
     private val room: Room = scan.room
 
     val scale = if (size == Size.LIFE) 1.0 else min(WIDEST / (room.maxX - room.minX), DEEPEST / (room.maxZ - room.minZ)).coerceAtMost(0.12)
@@ -118,13 +122,19 @@ class RoomModel(private val scan: ScannedRoom, private val size: Size) {
             val by = now?.let { it.centre - before.centre } ?: continue
             entity.transform.setPosition(by.at(0.0))
         }
+        bed?.stand(room)
+    }
+
+    fun bring(bed: BedModel) {
+        this.bed = bed
+        root.addChild(bed.root)
     }
 
     fun owner(hit: Entity?): String? {
         var e = hit
         while (e != null) {
             val name = e.getName()
-            if (name in furniture) return name
+            if (name in furniture || name == CareBed.ID) return name
             e = e.getParent()
         }
         return null

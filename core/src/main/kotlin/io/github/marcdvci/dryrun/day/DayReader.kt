@@ -42,11 +42,15 @@ object DayReader {
     /** "From the sofa" and "leaves the table" say where a trip starts. */
     private val STARTS = setOf("from", "leaves", "leave", "leaving")
 
+    /** What people say of a thing that must not be moved. */
+    private val STAYING =
+        listOf("stay", "stays", "stay put", "not move", "not be moved", "never move", "t move", "t be moved", "leave the", "leave her", "leave his", "too heavy", "keep the", "keep her", "keep his")
+
     private class Mention(val place: Place, val clause: String, val starts: Boolean)
 
     /** The trips between the places [words] speak of, or null when they speak of none of [places]. */
     fun read(words: String, places: List<Place>): List<Trip>? {
-        val mentions = clauses(words).flatMap { mentions(it, places) }
+        val mentions = clauses(words).filterNot(::leavesInPlace).flatMap { mentions(it, places) }
         if (mentions.isEmpty()) return null
         // A day starts in bed, or at the door of a home without one.
         var at = places.firstOrNull { kind(it) == "bed" } ?: places.firstOrNull { kind(it) == "door" }
@@ -60,6 +64,12 @@ object DayReader {
         }
         return trips.values.toList().ifEmpty { null }
     }
+
+    /** The [furniture] that [words] want left where it is: "the sofa stays", "don't move her armchair". */
+    fun stays(words: String, furniture: List<String>): Set<String> =
+        clauses(words).filter(::leavesInPlace).flatMap { c -> furniture.filter { " ${it.lowercase()} " in " $c " } }.toSet()
+
+    private fun leavesInPlace(clause: String) = STAYING.any { " $it " in " $clause " }
 
     private fun clauses(words: String): List<String> =
         DayPlan.clean(words, DayPlan.LONGEST_WORDS)

@@ -71,6 +71,35 @@ class ChairRig private constructor(val root: Entity, private val model: Entity, 
         root.components.set(HoverEffectComponent())
     }
 
+    private val rims = HashMap<Rim, Entity>()
+
+    /** For someone in the seat the chair is held by its wheels alone, the left one and the right one apart. */
+    fun offerRims() {
+        root.components.remove(CollisionComponent::class.java)
+        root.components.remove(InteractableComponent::class.java)
+        root.components.remove(HoverEffectComponent::class.java)
+        for ((rim, wheel) in listOf(Rim.LEFT to left, Rim.RIGHT to right)) {
+            val at = wheel?.transform?.position ?: continue
+            // A grip of its own that does not turn with the wheel, and wide enough for a hand that does not look.
+            rims.getOrPut(rim) {
+                val r = chair.wheelRadius.toFloat()
+                Entity().also {
+                    it.components.set(CollisionComponent(listOf(ShapeResource.createBox(Vector3(RIM_WIDTH, 2 * r + 0.08f, 2 * r + 0.08f))), PhysicsMaterialResource()))
+                    it.components.set(InteractableComponent())
+                    it.transform.setPosition(at)
+                    root.addChild(it)
+                }
+            }.enabled = true
+        }
+    }
+
+    fun withdrawRims() {
+        rims.values.forEach { it.enabled = false }
+        makeGrabbable(0.0)
+    }
+
+    fun rim(hit: Entity): Rim? = rims.entries.firstOrNull { it.value.id == hit.id }?.key
+
     fun destroy() = root.destroy(true)
 
     companion object {
@@ -85,6 +114,7 @@ class ChairRig private constructor(val root: Entity, private val model: Entity, 
         }
 
         private const val SHADOW_EDGE = 0.30f
+        private const val RIM_WIDTH = 0.20f
 
         suspend fun load(chair: Chair): ChairRig {
             val model = Entity.loadSuspend("asset://models/chair_${chair.id}.glb")
@@ -100,6 +130,12 @@ class ChairRig private constructor(val root: Entity, private val model: Entity, 
             return ChairRig(root, model, chair)
         }
     }
+}
+
+/** The two wheels a person in the seat has their hands on. */
+enum class Rim {
+    LEFT,
+    RIGHT,
 }
 
 internal val Entity.transform: TransformComponent

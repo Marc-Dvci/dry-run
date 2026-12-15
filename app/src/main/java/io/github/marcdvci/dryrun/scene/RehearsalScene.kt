@@ -7,6 +7,7 @@ import com.pico.spatial.core.ecs.LookAtComponent
 import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
+import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Pose
 import io.github.marcdvci.dryrun.core.Push
@@ -38,6 +39,10 @@ class RehearsalScene {
     private var tray: Entity? = null
     private var lifeSize: ChairRig? = null
     private var toy: ChairRig? = null
+
+    /** The hospital bed, on the real floor and on the model. */
+    private var bed: BedModel? = null
+    private var toyBed: BedModel? = null
     private var labels: List<Entity> = emptyList()
     private var pose = Pose(0.0, 0.0, 0.0)
     private var sounds: ChairSounds? = null
@@ -88,6 +93,18 @@ class RehearsalScene {
         stand.addChild(model.root)
         miniature = model
         toy?.let { model.root.addChild(it.root) }
+        toyBed?.let(model::bring)
+    }
+
+    /** Loads the bed the first time one is asked for. */
+    suspend fun bringBed() {
+        if (bed != null) return
+        val full = BedModel.load(grabbable = true)
+        behind.hides(full.root)
+        floor.addChild(full.root)
+        bed = full
+        toyBed = BedModel.load(grabbable = true).also { miniature?.bring(it) }
+        seat.bed = BedModel.load(grabbable = false)
     }
 
     suspend fun seat(chair: Chair) {
@@ -127,9 +144,12 @@ class RehearsalScene {
     private fun sit(down: Boolean) {
         if (down == seat.taken) return
         val chair = lifeSize ?: return
-        if (down) seat.take(scan ?: return, chair.root, tray)
-        else {
+        if (down) {
+            seat.take(scan ?: return, chair.root, tray)
+            chair.offerRims()
+        } else {
             seat.leave()
+            chair.withdrawRims()
             floor.addChild(chair.root)
         }
         place(pose)
@@ -161,6 +181,7 @@ class RehearsalScene {
         // The sample flat is not the room around the person: only its miniature is shown.
         floor.enabled = state.real
         if (state.real) drawing.update(state, showReach = false)
+        bed?.stand(state.room)
         miniature?.drawing?.update(state, showReach = true)
         state.room?.let { miniature?.update(it) }
         val marks = state.marks()
@@ -183,8 +204,15 @@ class RehearsalScene {
         if (hit == null || seat.taken) return null
         if (hit.within(toy?.root)) return Held.ChairHeld(onMiniature = true)
         if (hit.within(lifeSize?.root)) return Held.ChairHeld(onMiniature = false)
-        return miniature?.owner(hit)?.let { Held.Furniture(it) }
+        if (hit.within(bed?.root)) return Held.Furniture(CareBed.ID, onMiniature = false)
+        return miniature?.owner(hit)?.let { Held.Furniture(it, onMiniature = true) }
     }
+
+    /** The wheel of the chair one sits in that [hit] belongs to. */
+    fun rim(hit: Entity?): Rim? = if (hit == null || !seat.taken) null else lifeSize?.rim(hit)
+
+    /** How far a hand on a rim has pushed ahead: the chair does not turn under the person, so ahead is always -z. */
+    fun ahead(from: Vector3, to: Vector3): Double = (from.z - to.z).toDouble()
 
     private fun Entity.within(owner: Entity?): Boolean {
         if (owner == null) return false

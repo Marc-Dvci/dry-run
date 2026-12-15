@@ -9,6 +9,7 @@ import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
 import io.github.marcdvci.dryrun.core.cm
 import io.github.marcdvci.dryrun.core.cmUp
+import io.github.marcdvci.dryrun.core.gap
 import kotlin.math.atan2
 import kotlin.math.roundToInt
 
@@ -36,6 +37,7 @@ object Words {
     fun change(c: Change, toward: Obstacle?): String =
         when (c) {
             is Change.Move -> "Slide the ${c.obstacle.name} ${cmUp(c.distance)} cm" + (toward?.let { " toward the ${it.name}" } ?: "")
+            is Change.Bring -> "Stand the ${c.obstacle.name} " + (toward?.let { "by the ${it.name}" } ?: "where the model shows it")
             is Change.Remove -> "Take the ${c.obstacle.name} away"
             is Change.OtherChair -> "The ${c.chair.name.lowercase()} chair gets through"
         }
@@ -44,6 +46,17 @@ object Words {
 
     fun heading(by: Vec2): Int = Math.floorMod(Math.toDegrees(atan2(by.x, -by.z)).roundToInt(), 360)
 }
+
+/** What to name beside [change], so a list can be followed without a plan: what a slide goes toward, or what a new piece stands by. */
+fun landmark(room: io.github.marcdvci.dryrun.core.Room, change: Change): Obstacle? =
+    when (change) {
+        is Change.Move -> neighbour(room, change)
+        is Change.Bring ->
+            room.obstacles
+                .filter { it.id != change.obstacle.id && it.name != "object" && it.kind != Kind.WALL && it.hull.area() > 0.05 }
+                .minByOrNull { gap(it.hull, change.obstacle.hull) }
+        else -> null
+    }
 
 /** The thing one meets first when going the way of a slide. */
 fun neighbour(room: io.github.marcdvci.dryrun.core.Room, move: Change.Move): Obstacle? {

@@ -11,11 +11,19 @@ class DayPlanTest {
     private val places = listOf("Door 1", "Bed", "Toilet", "Sofa", "Dining table").mapIndexed { i, n -> Place("uuid-$i", n, emptyList()) }
 
     @Test
-    fun `the service is sent the words and the names of the places, and nothing else about the home`() {
+    fun `the service is sent the words and the names of places and furniture, and nothing else about the home`() {
         assertEquals(
-            """{"words":"Dad naps on the sofa.","places":[{"name":"Door 1"},{"name":"Bed"},{"name":"Toilet"},{"name":"Sofa"},{"name":"Dining table"}]}""",
-            DayPlan.request("Dad naps on the sofa.", places),
+            """{"words":"Dad naps on the sofa.","places":[{"name":"Door 1"},{"name":"Bed"},{"name":"Toilet"},{"name":"Sofa"},{"name":"Dining table"}],"furniture":[{"name":"sofa"},{"name":"coffee table"}]}""",
+            DayPlan.request("Dad naps on the sofa.", places, listOf("sofa", "coffee table")),
         )
+    }
+
+    @Test
+    fun `furniture that stays is kept by its label, and only when it was on the list`() {
+        val furniture = listOf("sofa", "coffee table")
+        assertEquals(setOf("coffee table"), DayPlan.stays("""{"trips":[],"stays":["f2","f9","sofa",3]}""", furniture))
+        assertEquals(emptySet<String>(), DayPlan.stays("""{"trips":[]}""", furniture))
+        assertEquals(emptySet<String>(), DayPlan.stays("sorry", furniture))
     }
 
     @Test

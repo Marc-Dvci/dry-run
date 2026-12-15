@@ -52,6 +52,24 @@ class PusherTest {
     }
 
     @Test
+    fun `both rims together roll the chair straight, one alone turns it about the other wheel`() {
+        val both = Pusher(chair, open).wheel(middle, 0.2, 0.2, chair.track)
+        assertEquals(3.8, both.pose.z, 1e-6)
+        assertEquals(0.0, both.turned, 1e-9)
+        val one = Pusher(chair, open).wheel(middle, 0.0, 0.1, chair.track)
+        assertEquals(0.1 / chair.track, one.pose.yaw, 1e-6)
+        val still = Vec2(-chair.track / 2, 0.0)
+        assertEquals(0.0, one.pose.toWorld(still).distanceTo(middle.toWorld(still)), 0.002)
+    }
+
+    @Test
+    fun `rims pushed opposite ways turn the chair on the spot`() {
+        val p = Pusher(chair, open).wheel(middle, -0.1, 0.1, chair.track)
+        assertEquals(0.0, p.pose.position.distanceTo(middle.position), 1e-6)
+        assertEquals(0.2 / chair.track, p.pose.yaw, 1e-6)
+    }
+
+    @Test
     fun `it stops at a wall and names it`() {
         val room = Room("wall", Rooms.box(8.0, 8.0), listOf(Rooms.block("wall", 2.0, 2.0, 6.0, 2.2, Kind.WALL, 2.4)))
         val p = Pusher(chair, room).push(middle, front, Vec2(0.0, -0.6)).let { Pusher(chair, room).push(it.pose, front, Vec2(0.0, -0.6)) }

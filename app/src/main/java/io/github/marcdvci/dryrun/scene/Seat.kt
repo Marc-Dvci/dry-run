@@ -30,6 +30,13 @@ class Seat(private val stage: Entity) {
     private var built: ScannedRoom? = null
     private var opacity = 0f
 
+    /** The bed as seen from the seat. */
+    var bed: BedModel? = null
+        set(value) {
+            field = value
+            value?.let { model?.bring(it) }
+        }
+
     var taken = false
         private set
 
@@ -48,7 +55,10 @@ class Seat(private val stage: Entity) {
     fun take(scan: ScannedRoom, chair: Entity, tray: Entity?) {
         if (built !== scan) {
             model?.root?.destroy(true)
-            model = RoomModel(scan, RoomModel.Size.LIFE).also { home.addChild(it.root) }
+            model = RoomModel(scan, RoomModel.Size.LIFE).also { m ->
+                home.addChild(m.root)
+                bed?.let(m::bring)
+            }
             built = scan
         }
         val eyes = eyes()

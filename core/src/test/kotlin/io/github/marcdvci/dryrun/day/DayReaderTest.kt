@@ -30,6 +30,20 @@ class DayReaderTest {
     }
 
     @Test
+    fun `furniture that must stay is heard, and is not a trip to it`() {
+        val loose = listOf("sofa", "armchair", "coffee table")
+        for ((words, stays) in
+            listOf(
+                "The sofa stays where it is." to setOf("sofa"),
+                "Don't move her armchair." to setOf("armchair"),
+                "Up at night for the toilet. The coffee table must not be moved." to setOf("coffee table"),
+                "A nap on the sofa after lunch." to emptySet(),
+            )) assertEquals(stays, DayReader.stays(words, loose)) { words }
+        assertNull(read("The sofa stays where it is."))
+        assertEquals(listOf("Bed to Toilet"), read("Up at night for the toilet. Don't move the sofa."))
+    }
+
+    @Test
     fun `a home without a bed starts at its door`() {
         assertEquals(listOf("Door to Sofa"), read("A nap on the sofa.", home("Sofa", "Door")))
     }

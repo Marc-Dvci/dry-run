@@ -192,7 +192,8 @@ def drive_wheel(name, root, m, x, R, side, rim):
     tr = 0.017 if rim else 0.024
     join(name + "_tyre", [(torus(R - tr, tr, 72, 12), I)], m["rubber"], hub)
     join(name + "_rim", [(torus(R - 2 * tr - 0.006, 0.010, 72, 8, 0.8), I)], m["steel"], hub)
-    metal = [(disc(0.022, 0.07), I), (disc(0.036, 0.004), T(0.022, 0, 0)), (disc(0.036, 0.004), T(-0.022, 0, 0))]
+    # The hub of a small wheel stays inside its tyre, or it would stick out past the width of the chair.
+    metal = [(disc(0.022, 0.07 if rim else 0.046), I), (disc(0.036, 0.004), T(0.020, 0, 0)), (disc(0.036, 0.004), T(-0.020, 0, 0))]
     n = 28 if rim else 14
     for i in range(n):
         a = 2 * math.pi * i / n
@@ -241,7 +242,7 @@ def build(kind, d):
     fx = W - (0.105 if hand else 0.075 if kind == "transit" else 0.09)
     tr = 0.0125
     rail = S - 0.035
-    back_y = -0.045 if hand else -0.03 if kind == "transit" else -0.20
+    back_y = -0.045 if hand else -0.075 if kind == "transit" else -0.20
     knee_y = front - 0.36
     cy = front - 0.40
 
@@ -295,6 +296,11 @@ def build(kind, d):
     pipe.append((tube([(-fx + 0.03, back_y + seat_d + 0.012, S + 0.018), (fx - 0.03, back_y + seat_d + 0.012, S + 0.018)], 0.0045, 8), I))
 
     if kind == "powered":
+        # The two wheels that keep it from tipping back over a doorstep are its rearmost point.
+        for s in (-1, 1):
+            x = s * fx * 0.62
+            frame.append((tube([(x, -0.16, 0.25), (x, -0.30, 0.20), (x, -0.375, 0.085)], 0.011, radius=0.05), I))
+            grip.append((disc(0.045, 0.024), T(x, -0.375, 0.085)))
         # Battery body, motors and a joystick on the right armrest.
         shell.append((cushion(2 * fx - 0.07, 0.46, 0.20, 0.045, 6), T(0, 0.02, 0.265)))
         grip.append((cushion(2 * fx - 0.06, 0.34, 0.05, 0.02, 4), T(0, 0.02, 0.155)))

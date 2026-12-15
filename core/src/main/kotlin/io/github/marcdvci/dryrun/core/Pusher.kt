@@ -17,18 +17,26 @@ data class Push(val pose: Pose, val rolled: Double, val turned: Double, val bloc
 class Pusher(private val chair: Chair, private val room: Room) {
 
     /** [grip] is the held point in the chair's own frame, [drag] how far the hand moved over the floor. */
-    fun push(from: Pose, grip: Vec2, drag: Vec2): Push {
-        val steps = ceil(drag.length() / STEP).toInt().coerceIn(1, MAX_STEPS)
-        val part = drag * (1.0 / steps)
+    fun push(from: Pose, grip: Vec2, drag: Vec2): Push = go(from, drag.length()) { pose, share ->
+        val part = drag * share
+        part.dot(pose.forward) to swing(pose, grip, part)
+    }
+
+    /** Rolls each drive wheel by its own distance, the way two hands on the rims do. [track] is the distance between the wheels. */
+    fun wheel(from: Pose, left: Double, right: Double, track: Double): Push =
+        go(from, maxOf(abs(left), abs(right))) { _, share -> (left + right) / 2 * share to (right - left) / track * share }
+
+    /** Goes [length] metres in short steps. [step] says what one of them, a share of the whole, rolls and turns. */
+    private fun go(from: Pose, length: Double, step: (Pose, Double) -> Pair<Double, Double>): Push {
+        val steps = ceil(length / STEP).toInt().coerceIn(1, MAX_STEPS)
         var pose = from
         var rolled = 0.0
         var turned = 0.0
         var gap = clearance(chair, pose, room)
-        val near = room.copy(obstacles = room.obstacles.filter { clearance(chair, from, it) < drag.length() + REACH })
+        val near = room.copy(obstacles = room.obstacles.filter { clearance(chair, from, it) < length + REACH })
         var stopped: List<Contact> = emptyList()
         for (i in 0 until steps) {
-            val roll = part.dot(pose.forward)
-            val turn = swing(pose, grip, part)
+            val (roll, turn) = step(pose, 1.0 / steps)
             val next =
                 sequenceOf(roll to turn, roll to 0.0, 0.0 to turn)
                     .filter { (r, t) -> abs(r) > 1e-6 || abs(t) > 1e-6 }

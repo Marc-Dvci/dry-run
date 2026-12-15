@@ -1,11 +1,16 @@
 package io.github.marcdvci.dryrun.state
 
+import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.core.Kind
+import io.github.marcdvci.dryrun.core.RoomBuilder
 import io.github.marcdvci.dryrun.core.SampleFlat
+import io.github.marcdvci.dryrun.core.ScannedRoom
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Verdict
+import io.github.marcdvci.dryrun.core.clearance
+import io.github.marcdvci.dryrun.core.wrapAngle
 import io.github.marcdvci.dryrun.day.DayPlan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,21 +20,24 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.minutes
 
 /** The cue card's questions, driven the way the card drives them, on the sample flat. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RehearsalTest {
-    private fun rehearse(block: suspend TestScope.(Rehearsal) -> Unit) =
+    private fun rehearse(home: ScannedRoom = FLAT, block: suspend TestScope.(Rehearsal) -> Unit) =
         runTest(timeout = 3.minutes) {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val rehearsal = Rehearsal(CoroutineScope(dispatcher), dispatcher)
-            rehearsal.enter(FLAT, real = false)
+            rehearsal.enter(home, real = false)
             advanceUntilIdle()
             block(rehearsal)
         }
@@ -209,7 +217,7 @@ class RehearsalTest {
         r.describeDay()
         assertEquals(Page.DAY, r.now.page)
         r.write("Mum gets up at night to use the toilet.")
-        r.planDay { words, places ->
+        r.planDay { words, places, _ ->
             heard = words to places.map { it.name }
             """{"trips":[{"from":"${label["Bed"]}","to":"${label["Toilet"]}","when":"at night"}]}"""
         }
@@ -226,7 +234,7 @@ class RehearsalTest {
 
     @Test
     fun `without an answer the headset reads the words itself and says so`() = rehearse { r ->
-        for (silent in listOf<Planner>({ _, _ -> null }, { _, _ -> throw java.io.IOException("No network") })) {
+        for (silent in listOf<Planner>({ _, _, _ -> null }, { _, _, _ -> throw java.io.IOException("No network") })) {
             r.describeDay()
             r.write("Up at night for the toilet.")
             r.planDay(silent)
@@ -246,7 +254,7 @@ class RehearsalTest {
         val usual = r.now.trips
         r.describeDay()
         r.write("She likes the garden.")
-        r.planDay { _, _ -> null }
+        r.planDay { _, _, _ -> null }
         advanceUntilIdle()
         assertEquals(Heard.UNREACHABLE, r.now.heard)
         assertEquals(Page.DAY, r.now.page)
@@ -258,7 +266,7 @@ class RehearsalTest {
     fun `a trip described without a time is still one's own day`() = rehearse { r ->
         val label = DayPlan.labels(r.now.places).entries.associate { (k, v) -> v.name to k }
         r.write("Bed, then sofa.")
-        r.planDay { _, _ -> """{"trips":[{"from":"${label["Bed"]}","to":"${label["Sofa"]}"}]}""" }
+        r.planDay { _, _, _ -> """{"trips":[{"from":"${label["Bed"]}","to":"${label["Sofa"]}"}]}""" }
         advanceUntilIdle()
         assertTrue(r.now.ownDay)
     }
@@ -268,7 +276,7 @@ class RehearsalTest {
         val usual = r.now.trips
         r.describeDay()
         r.write("She likes the garden.")
-        r.planDay { _, _ -> """{"trips":[]}""" }
+        r.planDay { _, _, _ -> """{"trips":[]}""" }
         advanceUntilIdle()
         assertEquals(Heard.NO_PLACE, r.now.heard)
         assertEquals(usual, r.now.trips)
@@ -290,7 +298,7 @@ class RehearsalTest {
         var asked = false
         r.describeDay()
         r.write("   ")
-        r.planDay { _, _ -> asked = true; null }
+        r.planDay { _, _, _ -> asked = true; null }
         advanceUntilIdle()
         assertFalse(asked)
         assertFalse(r.now.planning)
@@ -301,7 +309,7 @@ class RehearsalTest {
         val usual = r.now.trips
         val label = DayPlan.labels(r.now.places).entries.associate { (k, v) -> v.name to k }
         r.write("Naps on the sofa.")
-        r.planDay { _, _ -> """{"trips":[{"from":"${label["Bed"]}","to":"${label["Sofa"]}","when":"after lunch"}]}""" }
+        r.planDay { _, _, _ -> """{"trips":[{"from":"${label["Bed"]}","to":"${label["Sofa"]}","when":"after lunch"}]}""" }
         advanceUntilIdle()
         r.usualDay()
         advanceUntilIdle()
@@ -357,8 +365,126 @@ class RehearsalTest {
         assertTrue(r.now.touching.isEmpty())
     }
 
+    @Test
+    fun `a home with a bed goes straight from the chair to the trips`() = rehearse { r ->
+        assertFalse(r.now.asksForBed)
+        r.choose(Chair.STANDARD)
+        assertEquals(Page.TRIPS, r.now.page)
+    }
+
+    @Test
+    fun `a home without a bed is asked about one, and only the chair is a full answer`() = rehearse(NO_BED) { r ->
+        assertTrue(r.now.asksForBed)
+        val results = r.now.results
+        r.choose(Chair.STANDARD)
+        assertEquals(Page.BED, r.now.page)
+        r.noBed()
+        assertEquals(Page.TRIPS, r.now.page)
+        assertSame(results, r.now.results)
+        r.back()
+        assertEquals(Page.CHAIR, r.now.page)
+    }
+
+    @Test
+    fun `a hospital bed joins the room, the trips and the moving list`() = rehearse(NO_BED) { r ->
+        r.choose(Chair.TRANSIT)
+        r.bringBed()
+        assertTrue(r.now.placing)
+        advanceUntilIdle()
+        val bed = r.now.bed
+        assertNotNull(bed)
+        assertTrue(r.now.room!!.accepts(bed!!))
+        assertEquals(Page.TRIPS, r.now.page)
+        assertTrue(r.now.trips.any { it.to.name == "Hospital bed" }) { "No trip to the bed in ${r.now.trips.map { it.name }}" }
+        assertEquals(r.now.trips.size, r.now.results.size)
+        assertEquals(listOf<Change>(Change.Bring(bed)), r.now.moves)
+        r.noBed()
+        advanceUntilIdle()
+        assertEquals(null, r.now.bed)
+        assertTrue(r.now.moves.isEmpty())
+        assertTrue(r.now.trips.none { "Hospital" in it.name })
+    }
+
+    @Test
+    fun `the bed can be slid and turned, and stays when everything else is put back`() = rehearse(NO_BED) { r ->
+        r.choose(Chair.TRANSIT)
+        r.bringBed()
+        advanceUntilIdle()
+        val first = CareBed.poseOf(r.now.bed!!)
+        assertTrue(DIRECTIONS.any { r.slide(CareBed.ID, it * 0.1) })
+        r.settle()
+        advanceUntilIdle()
+        assertNotEquals(first.position, CareBed.poseOf(r.now.bed!!).position)
+        val before = CareBed.poseOf(r.now.bed!!)
+        r.turnBed()
+        advanceUntilIdle()
+        val after = r.now.bed!!
+        assertTrue(r.now.room!!.accepts(after))
+        assertEquals(PI / 2, abs(wrapAngle(CareBed.poseOf(after).yaw - before.yaw)), 1e-6)
+        r.putBack()
+        advanceUntilIdle()
+        assertEquals(after, r.now.bed)
+    }
+
+    @Test
+    fun `a chair of one's own size drives every trip again`() = rehearse { r ->
+        r.askSize()
+        assertEquals(Page.SIZE, r.now.page)
+        repeat(4) { r.resize(wider = 0.01) }
+        r.resize(longer = -0.02)
+        assertEquals(Chair.STANDARD, r.now.chair)
+        r.keepSize()
+        advanceUntilIdle()
+        assertEquals(0.70, r.now.chair.width, 1e-9)
+        assertEquals(1.05, r.now.chair.length, 1e-9)
+        assertEquals(Page.TRIPS, r.now.page)
+        assertEquals(null, r.now.sizing)
+        assertEquals(0.80, r.now.results[r.trip("Door to Bed")].squeezes.first { it.opening != null }.needed, 1e-9)
+    }
+
+    @Test
+    fun `the person in the seat takes over, and furniture stops them`() = rehearse { r ->
+        assertEquals(null, r.wheel(0.02, 0.02))
+        r.select(r.trip("Door to Bed"))
+        r.sit()
+        var rolled = 0.0
+        repeat(400) { if (r.now.touching.isEmpty()) rolled += r.wheel(0.02, 0.02)!!.rolled }
+        assertFalse(r.now.playing)
+        assertTrue(r.now.byHand)
+        assertTrue(rolled > 0.5) { "Only rolled $rolled m" }
+        assertTrue("cabinet" in r.now.caught!!.between.map { it.name })
+        assertTrue(clearance(r.now.chair, r.pose.value, r.now.room!!) >= -0.001)
+        val stopped = r.pose.value
+        r.wheel(-0.05, -0.05)
+        assertTrue(r.now.touching.isEmpty())
+        assertEquals(0.05, stopped.position.distanceTo(r.pose.value.position), 0.002)
+        r.sit()
+        assertTrue(r.now.playing)
+        assertFalse(r.now.byHand)
+    }
+
+    @Test
+    fun `furniture the person wants left alone is neither slid nor proposed`() = rehearse { r ->
+        r.write("The cabinet stays where it is.")
+        var asked = emptyList<String>()
+        val usual = r.now.trips
+        r.planDay { _, _, furniture -> asked = furniture; """{"trips":[],"stays":["f${furniture.indexOf("cabinet") + 1}"]}""" }
+        advanceUntilIdle()
+        assertTrue("cabinet" in asked && "wall" !in asked) { "Asked about $asked" }
+        assertEquals(setOf("cabinet"), r.now.stays)
+        assertEquals(usual, r.now.trips)
+        assertEquals(Page.TRIPS, r.now.page)
+        val hall = r.now.room!!.obstacles.first { it.name == "cabinet" && it.movable }
+        assertTrue(DIRECTIONS.none { r.slide(hall.id, it * 0.02) })
+        r.select(r.trip("Door to Bed"))
+        r.askForAdvice()
+        advanceUntilIdle()
+        assertTrue(r.now.advice?.change !is Change.Move && r.now.advice?.change !is Change.Remove) { "Proposed ${r.now.advice?.change}" }
+    }
+
     private companion object {
         val FLAT = SampleFlat.build()
+        val NO_BED = RoomBuilder(SampleFlat.scan().filterNot { it.label == "BED" }).build("No bed")!!
         val GRIP = Vec2(0.0, -0.55)
         val DIRECTIONS = listOf(Vec2(1.0, 0.0), Vec2(-1.0, 0.0), Vec2(0.0, 1.0), Vec2(0.0, -1.0))
     }

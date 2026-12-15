@@ -3,10 +3,14 @@ package io.github.marcdvci.dryrun.state
 import io.github.marcdvci.dryrun.core.Advice
 import io.github.marcdvci.dryrun.core.Advisor
 import io.github.marcdvci.dryrun.core.Chair
+import io.github.marcdvci.dryrun.core.BedSpots
+import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.core.ClearanceMap
 import io.github.marcdvci.dryrun.core.Contact
 import io.github.marcdvci.dryrun.core.DryRun
+import io.github.marcdvci.dryrun.core.Kind
+import io.github.marcdvci.dryrun.core.Obstacle
 import io.github.marcdvci.dryrun.core.Place
 import io.github.marcdvci.dryrun.core.Places
 import io.github.marcdvci.dryrun.core.Pose
@@ -26,13 +30,14 @@ import io.github.marcdvci.dryrun.day.DayReader
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 
 enum class Step {
     WELCOME,
@@ -43,6 +48,8 @@ enum class Step {
 /** The question the card is asking. One at a time, in this order, and each has a way back. */
 enum class Page {
     CHAIR,
+    SIZE,
+    BED,
     TRIPS,
     TRIP,
     FIX,
@@ -62,8 +69,11 @@ enum class Heard {
     UNREACHABLE,
 }
 
-/** Asks the planner for trips. It receives the words and the places, and returns its answer, or null without one. */
-typealias Planner = suspend (words: String, places: List<Place>) -> String?
+/**
+ * Asks the planner for trips. It receives the words, the places and the names of the loose furniture, and returns its
+ * answer, or null without one.
+ */
+typealias Planner = suspend (words: String, places: List<Place>, furniture: List<String>) -> String?
 
 /** Everything the windows and the Stage show. The moving chair is kept apart, in [Rehearsal.pose]. */
 data class RehearsalState(
@@ -96,7 +106,31 @@ data class RehearsalState(
     val heard: Heard? = null,
     /** The trips come from the person's words rather than from the usual day. */
     val ownDay: Boolean = false,
+    /** Furniture the person wants left where it is, by name. */
+    val stays: Set<String> = emptySet(),
+    /** The size being set for a chair that is not one of the three. */
+    val sizing: Chair? = null,
+    /** A place is being looked for where the bed leaves every trip open. */
+    val placing: Boolean = false,
+    /** The scan has no stretch of wall where the bed could stand. */
+    val noRoomForBed: Boolean = false,
+    /** The person in the seat has taken over from the trip on show. */
+    val byHand: Boolean = false,
+    /** What the chair is caught in when the person drove it there. */
+    val caught: Squeeze? = null,
 ) {
+    /** A room without a bed: one may have to go there. */
+    val asksForBed: Boolean
+        get() = scan != null && scan.room.obstacles.none { it.kind == Kind.BED }
+
+    /** The bed that was brought in, where it stands now. */
+    val bed: Obstacle?
+        get() = room?.get(CareBed.ID)
+
+    /** The names of the furniture one could be asked to move. */
+    val loose: List<String>
+        get() = room?.obstacles.orEmpty().filter { it.movable && it.name != Kind.OTHER.label }.map { it.name }.distinct()
+
     val result
         get() = selected?.let(results::getOrNull)
 
@@ -128,7 +162,8 @@ data class RehearsalState(
                     val by = o.centre - was.centre
                     if (by.length() < 0.01) null else Change.Move(was, by, o)
                 }
-            return taken + slid
+            val brought = now.obstacles.filter { before[it.id] == null }.map { Change.Bring(it) }
+            return brought + taken + slid
         }
 }
 
@@ -168,11 +203,101 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     fun rehearseIn(real: Boolean) = mutable.update { it.copy(real = real) }
 
-    /** Picks the chair and moves on to the trips. */
+    /** Picks the chair and moves on: to the bed in a room without one, or else to the trips. */
     fun choose(chair: Chair) {
         val changed = chair != state.value.chair
-        mutable.update { it.copy(chair = chair, page = Page.TRIPS, selected = null, playing = false, done = null) }
+        mutable.update { it.copy(chair = chair, page = if (it.asksForBed) Page.BED else Page.TRIPS, selected = null, playing = false, done = null, sizing = null) }
         if (changed && state.value.room != null) analyse(select = null)
+    }
+
+    /** Asks for the size of the chair, starting from the one chosen last. */
+    fun askSize() = mutable.update { it.copy(page = Page.SIZE, sizing = it.chair) }
+
+    /** Makes the chair wider or longer by so many metres. */
+    fun resize(wider: Double = 0.0, longer: Double = 0.0) = mutable.update { s -> s.copy(sizing = s.sizing?.let { it.resized(it.width + wider, it.length + longer) }) }
+
+    fun keepSize() = state.value.sizing?.let(::choose) ?: Unit
+
+    /**
+     * Stands a hospital bed in the room: the first spot along the walls where every trip still passes, or else the one
+     * where the fewest get stuck.
+     */
+    fun bringBed() {
+        val s = state.value
+        val room = s.room ?: return
+        if (s.bed != null || s.placing) return
+        analysis?.cancel()
+        mutable.update { it.copy(page = Page.BED, placing = true, noRoomForBed = false) }
+        plan =
+            scope.launch {
+                val best = bestSpot(room, s)
+                if (best == null) {
+                    mutable.update { it.copy(placing = false, noRoomForBed = true) }
+                    if (s.results.size < s.trips.size || s.trips.isEmpty()) analyse(select = null)
+                    return@launch
+                }
+                furnish(best.room, ready = best.takeIf { !s.ownDay })
+            }
+    }
+
+    private suspend fun bestSpot(room: Room, s: RehearsalState): Driven? {
+        val empty = withContext(compute) { ClearanceMap.build(room, s.chair) }
+        val spots = withContext(compute) { BedSpots(room, s.chair, looking = BESIDE_THE_MODEL).find() }
+        var best: Driven? = null
+        for (spot in spots) {
+            val bed = CareBed.at(spot)
+            val with = room.plus(bed)
+            val map = withContext(compute) { empty.plus(bed) }
+            val places = withContext(compute) { Places(with, s.chair, map).find() }
+            val trips = Places.day(places, with)
+            val here = Driven(with, map, places, trips, drive(with, s.chair, map, trips))
+            if (best == null || here.trouble < best.trouble) best = here
+            if (best.trouble == 0) break
+        }
+        return best
+    }
+
+    /** A room in which every trip has been driven. */
+    private class Driven(val room: Room, val map: ClearanceMap, val places: List<Place>, val trips: List<Trip>, val results: List<TripResult>) {
+        /** A trip that gets stuck weighs as much as four that are tight. */
+        val trouble = results.sumOf { it.verdict.ordinal * it.verdict.ordinal }
+    }
+
+    /** Drives [trips] side by side, one to a core, and tells [each] as the results come in, in the order of the trips. */
+    private suspend fun drive(room: Room, chair: Chair, map: ClearanceMap, trips: List<Trip>, each: (List<TripResult>) -> Unit = {}): List<TripResult> =
+        coroutineScope {
+            val results = ArrayList<TripResult>()
+            for (trip in trips.map { async(compute) { DryRun(room, chair, map).run(it) } }) {
+                results.add(trip.await())
+                each(results.toList())
+            }
+            results
+        }
+
+    /** Turns the bed a quarter. It stays as it is when there is no room for that. */
+    fun turnBed() {
+        val room = state.value.room ?: return
+        val turned = state.value.bed?.let { CareBed.turned(it, room) } ?: return
+        furnish(room.plus(turned), page = Page.BED)
+    }
+
+    /** Only the chair is coming, or the bed goes out again. */
+    fun noBed() {
+        val s = state.value
+        val room = s.room ?: return
+        if (s.placing) plan?.cancel()
+        if (s.bed == null && !s.placing) return mutable.update { it.copy(page = Page.TRIPS, noRoomForBed = false) }
+        furnish(room.without(CareBed.ID))
+    }
+
+    fun showBed() = mutable.update { it.copy(page = Page.BED, selected = null, playing = false, done = null) }
+
+    fun showTrips() = mutable.update { it.copy(page = Page.TRIPS) }
+
+    /** A piece has come or gone: the usual day is another one, and every trip is driven again. */
+    private fun furnish(room: Room, page: Page = Page.TRIPS, ready: Driven? = null) {
+        mutable.update { it.copy(room = room, page = page, placing = false, noRoomForBed = false, selected = null, advice = null, trips = if (it.ownDay) it.trips else emptyList()) }
+        analyse(select = null, ready = ready)
     }
 
     fun describeDay() = mutable.update { it.copy(page = Page.DAY, selected = null, playing = false, done = null, heard = null) }
@@ -193,20 +318,24 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         mutable.update { it.copy(planning = true, heard = null) }
         plan =
             scope.launch {
-                val answer = runCatching { planner(s.words, s.places) }.getOrNull()
+                val loose = s.loose
+                val answer = runCatching { planner(s.words, s.places, loose) }.getOrNull()
                 val trips = if (answer != null) DayPlan.read(answer, s.places) else DayReader.read(s.words, s.places)
-                if (trips == null) {
+                val stays = if (answer != null) DayPlan.stays(answer, loose) else DayReader.stays(s.words, loose)
+                if (trips == null && stays.isEmpty()) {
                     mutable.update { it.copy(planning = false, heard = if (answer == null) Heard.UNREACHABLE else Heard.NO_PLACE) }
                     return@launch
                 }
-                mutable.update { it.copy(planning = false, heard = if (answer != null) Heard.UNDERSTOOD else Heard.BY_NAME, trips = trips, ownDay = true, page = Page.TRIPS, selected = null) }
+                val heard = if (answer != null) Heard.UNDERSTOOD else Heard.BY_NAME
+                // Words about the furniture alone keep the trips that are there.
+                mutable.update { it.copy(planning = false, heard = heard, trips = trips ?: it.trips, stays = stays, ownDay = trips != null || it.ownDay, page = Page.TRIPS, selected = null, advice = null) }
                 analyse(select = null)
             }
     }
 
     /** Back to the trips of an ordinary day, found from the room. */
     fun usualDay() {
-        mutable.update { it.copy(trips = emptyList(), ownDay = false, heard = null, page = Page.TRIPS, selected = null) }
+        mutable.update { it.copy(trips = emptyList(), ownDay = false, stays = emptySet(), heard = null, page = Page.TRIPS, selected = null) }
         analyse(select = null)
     }
 
@@ -217,7 +346,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         mutable.update {
             when (it.page) {
                 Page.CHAIR -> it
-                Page.TRIPS -> it.copy(page = Page.CHAIR)
+                Page.TRIPS, Page.BED, Page.SIZE -> it.copy(page = Page.CHAIR, sizing = null)
                 Page.TRIP, Page.MOVES, Page.DAY -> it.copy(page = Page.TRIPS, selected = null, playing = false, seated = false, touching = emptyList(), done = null)
                 Page.FIX -> it.copy(page = Page.TRIP, done = null)
             }
@@ -228,9 +357,34 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         val s = state.value
         val room = s.room ?: return null
         if (s.playing) mutable.update { it.copy(playing = false) }
-        val result = Pusher(s.chair, room).push(pose.value, grip, drag)
+        return moved(Pusher(s.chair, room).push(pose.value, grip, drag))
+    }
+
+    /** Rolls the wheels from the seat, each by its own distance in metres. The trip on show stops: the person drives. */
+    fun wheel(left: Double, right: Double): Push? {
+        val s = state.value
+        val room = s.room ?: return null
+        if (!s.seated) return null
+        if (s.playing || !s.byHand) mutable.update { it.copy(playing = false, byHand = true, touching = emptyList(), caught = null) }
+        val result = moved(Pusher(s.chair, room).wheel(pose.value, left, right, s.chair.track))
+        val caught = if (result.blocked) map?.let { DryRun(room, s.chair, it).describe(result.pose) } else null
+        if (caught?.between != state.value.caught?.between) mutable.update { it.copy(caught = caught) }
+        return result
+    }
+
+    /**
+     * Drives from the seat for [seconds] with a stick held at [stick]: x to the right and z ahead, each from -1 to 1.
+     * The view turns with the chair, so it turns no faster than a trip that plays.
+     */
+    fun drive(stick: Vec2, seconds: Double): Push? {
+        val ahead = stick.z * CRUISE * seconds
+        val aside = stick.x * Playback.GENTLE_TURN * seconds * state.value.chair.track / 2
+        return wheel(ahead + aside, ahead - aside)
+    }
+
+    private fun moved(result: Push): Push {
         mutablePose.value = result.pose
-        if (result.blockedBy.map { it.obstacle.id } != s.touching.map { it.obstacle.id }) {
+        if (result.blockedBy.map { it.obstacle.id } != state.value.touching.map { it.obstacle.id }) {
             mutable.update { it.copy(touching = result.blockedBy) }
         }
         onRoll(result)
@@ -243,7 +397,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
     fun slide(id: String, by: Vec2): Boolean {
         val room = state.value.room ?: return false
         val piece = room[id] ?: return false
-        if (!piece.movable) return false
+        if (!piece.movable || piece.name in state.value.stays) return false
         val moved = piece.moved(by)
         if (!room.accepts(moved, tolerance = 0.03)) return false
         mutable.update { it.copy(room = room.with(moved), advice = null) }
@@ -255,7 +409,8 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
     fun putBack() {
         val scan = state.value.scan ?: return
-        mutable.update { it.copy(room = scan.room, advice = null, done = null) }
+        // The bed is there because it was asked for, so it stays.
+        mutable.update { it.copy(room = it.bed?.let(scan.room::plus) ?: scan.room, advice = null, done = null) }
         analyse()
     }
 
@@ -267,6 +422,8 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
                 playing = result?.drive != null,
                 take = it.take + 1,
                 touching = emptyList(),
+                byHand = false,
+                caught = null,
                 page = if (index == null) Page.TRIPS else Page.TRIP,
                 advice = it.advice?.takeIf { a -> a.trip == result?.trip },
                 done = if (index == it.selected) it.done else null,
@@ -284,7 +441,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
     }
 
     /** Gets out again. The chair stays where it was. */
-    fun stand() = mutable.update { it.copy(seated = false, playing = false) }
+    fun stand() = mutable.update { it.copy(seated = false, playing = false, byHand = false, caught = null, touching = emptyList()) }
 
     /** The chair has come to the end of its drive, or to the thing that stops it. */
     fun arrive() =
@@ -320,7 +477,7 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         analysis?.cancel()
         analysis =
             scope.launch {
-                val advice = withContext(compute) { Advisor(room, s.chair, s.results - result).advise(result) }
+                val advice = withContext(compute) { Advisor(room, s.chair, s.results - result, room.obstacles.filter { it.name in s.stays }.map { it.id }.toSet()).advise(result) }
                 mutable.update { it.copy(advice = advice, working = false) }
             }
     }
@@ -334,24 +491,25 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             when (change) {
                 is Change.Move -> shown.copy(room = room.with(change.after))
                 is Change.Remove -> shown.copy(room = room.without(change.obstacle.id))
+                is Change.Bring -> shown.copy(room = room.plus(change.obstacle))
                 is Change.OtherChair -> shown.copy(chair = change.chair)
             }
         }
         analyse(select = keep, show = true)
     }
 
-    private fun analyse(placeChair: Boolean = false, select: Int? = state.value.selected, show: Boolean = false) {
+    private fun analyse(placeChair: Boolean = false, select: Int? = state.value.selected, show: Boolean = false, ready: Driven? = null) {
         analysis?.cancel()
         mutable.update { it.copy(working = true, playing = false, adviceWanted = false, advice = null, results = emptyList()) }
         analysis =
             scope.launch {
                 val s = state.value
                 val room = s.room ?: return@launch
-                val clearance = withContext(compute) { ClearanceMap.build(room, s.chair) }
+                val clearance = ready?.map ?: withContext(compute) { ClearanceMap.build(room, s.chair) }
                 map = clearance
-                val places = withContext(compute) { Places(room, s.chair, clearance).find() }
+                val places = ready?.places ?: withContext(compute) { Places(room, s.chair, clearance).find() }
                 val trips =
-                    if (s.trips.isEmpty()) Places.day(places, room)
+                    if (s.trips.isEmpty()) ready?.trips ?: Places.day(places, room)
                     else s.trips.mapNotNull { t ->
                         val from = places.firstOrNull { it.id == t.from.id } ?: return@mapNotNull null
                         val to = places.firstOrNull { it.id == t.to.id } ?: return@mapNotNull null
@@ -359,17 +517,11 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
                     }
                 if (placeChair) startingPose(places, clearance)?.let { mutablePose.value = it }
                 mutable.update { it.copy(places = places, trips = trips) }
-                val run = DryRun(room, s.chair, clearance)
-                val results = ArrayList<TripResult>()
-                for (trip in trips) {
-                    results.add(withContext(compute) { run.run(trip) })
-                    mutable.update { it.copy(results = results.toList()) }
-                    yield()
-                }
+                val results = ready?.results ?: drive(room, s.chair, clearance, trips) { so -> mutable.update { it.copy(results = so) } }
                 val start = trips.firstOrNull()?.from?.poses?.firstOrNull() ?: pose.value
-                val reach = withContext(compute) { run.reach(start) }
+                val reach = withContext(compute) { DryRun(room, s.chair, clearance).reach(start) }
                 mutable.update {
-                    it.copy(reach = reach, working = false, selected = select?.takeIf { i -> i in results.indices })
+                    it.copy(results = results, reach = reach, working = false, selected = select?.takeIf { i -> i in results.indices })
                 }
                 if (show) select(select)
             }
@@ -384,6 +536,12 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
             .minByOrNull { it.position.distanceTo(Vec2(1.9, -2.8)) }
             ?: places.firstOrNull()?.poses?.firstOrNull()
 }
+
+/** Ahead and to the left: the model and the card stand straight ahead, and the full-size chair to the right. */
+private val BESIDE_THE_MODEL = Vec2(-0.57, -0.82)
+
+/** The pace of a chair driven from the seat, in metres a second. */
+private const val CRUISE = 0.7
 
 /** How near a thing has to be to be what stopped the chair: one step of a drive. */
 private const val TOUCHING = 0.03

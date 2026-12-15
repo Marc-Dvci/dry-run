@@ -58,7 +58,7 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
     /** Parallel to a side and a hand's width from it, as for sliding across. A seat is entered from its front. */
     private fun alongside(o: Obstacle): List<Pose> {
         val front = o.front.takeIf { o.kind == Kind.SOFA || o.kind == Kind.CHAIR }
-        return sides(o.hull)
+        return (if (o.kind == Kind.BED) longSides(o.hull) else sides(o.hull))
             .filter { (_, n) -> front == null || n.dot(front) > 0.8 }
             .flatMap { (p, n) ->
                 val at = p + n * (chair.width / 2 + BESIDE)
@@ -84,6 +84,14 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
                 Pose(at.x, at.z, yawToward(p, at))
             }
         }
+
+    /** One sits down on the side of a bed, not on its foot: the sides that are clearly the shorter ones are left out. */
+    private fun longSides(hull: ConvexPolygon): List<Pair<Vec2, Vec2>> {
+        val pts = hull.points
+        val lengths = pts.indices.associate { i -> i to pts[i].distanceTo(pts[(i + 1) % pts.size]) }
+        val ways = lengths.filter { it.value > lengths.values.max() * 0.8 }.keys.map { i -> (pts[(i + 1) % pts.size] - pts[i]).normalized().let { e -> Vec2(e.z, -e.x) } }
+        return sides(hull).filter { (_, n) -> ways.any { it.dot(n) > 0.95 } }
+    }
 
     /** Points along the hull with the direction that leads away from it. */
     private fun sides(hull: ConvexPolygon, centred: Boolean = false): List<Pair<Vec2, Vec2>> {
@@ -138,6 +146,7 @@ class Places(private val room: Room, private val chair: Chair, private val map: 
                 if (table != null) (seat ?: rest)?.let { add(Trip(it, table)) }
                 if (view != null && bed == null) (table ?: rest)?.let { add(Trip(it, view)) }
                 if (doors.size > 1) add(Trip(doors[0], doors[1]))
+                if (doors.size == 1 && table != null && bed != null) add(Trip(table, doors[0]))
                 if (isEmpty() && places.size > 1) add(Trip(places[0], places[1]))
             }.take(MOST_TRIPS)
         }

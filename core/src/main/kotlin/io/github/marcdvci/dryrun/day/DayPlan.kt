@@ -28,9 +28,25 @@ object DayPlan {
     /** The labels the model sees: p1, p2, and so on, in the order of [places]. The service makes the same ones. */
     fun labels(places: List<Place>): Map<String, Place> = places.take(MOST_PLACES).withIndex().associate { (i, p) -> "p${i + 1}" to p }
 
-    /** What is sent to the planner service: the words, and the places by name only. No shape or size leaves the headset. */
-    fun request(words: String, places: List<Place>): String =
-        Json.write(mapOf("words" to clean(words, LONGEST_WORDS), "places" to labels(places).values.map { mapOf("name" to clean(it.name, LONGEST_NAME)) }))
+    /**
+     * What is sent to the planner service: the words, and the places and the loose [furniture] by name only. No shape
+     * or size leaves the headset.
+     */
+    fun request(words: String, places: List<Place>, furniture: List<String> = emptyList()): String =
+        Json.write(
+            mapOf(
+                "words" to clean(words, LONGEST_WORDS),
+                "places" to labels(places).values.map { mapOf("name" to clean(it.name, LONGEST_NAME)) },
+                "furniture" to furniture.take(MOST_PLACES).map { mapOf("name" to clean(it, LONGEST_NAME)) },
+            )
+        )
+
+    /** The names of the [furniture] that must not be moved, from the service's answer. Unknown labels are dropped. */
+    fun stays(answer: String, furniture: List<String>): Set<String> {
+        val parsed = runCatching { Json.parse(unfence(answer)) }.getOrNull() as? Map<*, *> ?: return emptySet()
+        val byLabel = furniture.take(MOST_PLACES).withIndex().associate { (i, name) -> "f${i + 1}" to name }
+        return (parsed["stays"] as? List<*>).orEmpty().mapNotNull { byLabel[(it as? String)?.trim()] }.toSet()
+    }
 
     /**
      * Reads the service's answer. Trips that name a place not on the list, join a place to itself or repeat an

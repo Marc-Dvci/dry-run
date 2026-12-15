@@ -81,7 +81,7 @@ fun Quiet(text: String, align: TextAlign = TextAlign.Start) = Text(text, color =
 
 /** A pill button. One primary per card: it is the answer most people give. */
 @Composable
-fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true, sound: SpatialSoundEffect? = null) {
+fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true, sound: SpatialSoundEffect? = null, narrow: Boolean = false) {
     val player = LocalAudioEffectPlayer.current
     Button(
         onClick = {
@@ -90,11 +90,11 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, prima
         },
         modifier = modifier,
         enabled = enabled,
-        size = ButtonDefaults.buttonSize(height = 88.dp, minWidth = 220.dp),
+        size = ButtonDefaults.buttonSize(height = 88.dp, minWidth = if (narrow) 130.dp else 220.dp),
         colors =
             if (primary) ButtonDefaults.buttonColors(containerColor = Look.Paper, contentColor = Look.Ink)
             else ButtonDefaults.buttonColors(containerColor = Kit.Raised, contentColor = Look.Paper),
-        contentPadding = PaddingValues(horizontal = 44.dp),
+        contentPadding = PaddingValues(horizontal = if (narrow) 34.dp else 44.dp),
         shape = RoundedCornerShape(percent = 50),
     ) {
         Text(text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)

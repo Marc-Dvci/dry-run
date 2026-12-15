@@ -148,6 +148,9 @@ data class Room(
 
     fun without(id: String) = copy(obstacles = obstacles.filterNot { it.id == id })
 
+    /** The room with one more thing in it. */
+    fun plus(obstacle: Obstacle) = copy(obstacles = obstacles.filterNot { it.id == obstacle.id } + obstacle)
+
     /** The edge of the floor, as barriers a chair may not cross. */
     val edges: List<Obstacle> by lazy {
         floor.indices.map { i ->

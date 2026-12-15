@@ -50,11 +50,11 @@ class Playback(result: TripResult, private val seated: Boolean = false) {
         return Pose(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, wrapAngle(a.yaw + wrapAngle(b.yaw - a.yaw) * t))
     }
 
-    private companion object {
+    companion object {
         /** A drive has a pose every 2.5 cm, so this is 60 cm a second. */
-        const val POSES_PER_SECOND = 24.0
-        const val CAREFUL = 0.45
-        const val NEAR = 0.5
+        private const val POSES_PER_SECOND = 24.0
+        private const val CAREFUL = 0.45
+        private const val NEAR = 0.5
 
         /** The fastest the view turns when seated, in radians a second: 28 degrees. */
         const val GENTLE_TURN = 0.49

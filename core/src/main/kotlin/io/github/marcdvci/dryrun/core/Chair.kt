@@ -77,10 +77,20 @@ data class Chair(
     /** Radius of the circle the chair sweeps when it spins on the spot. */
     val spinRadius: Double by lazy { outline.points.maxOf { it.length() } }
 
-    fun resized(width: Double = this.width, length: Double = this.length) =
-        copy(width = width, length = length, rearOverhang = rearOverhang * length / this.length)
+    /** Between the centres of the tyres of the two drive wheels. */
+    val track
+        get() = width - if (kind == Kind.SELF_PROPELLED) 0.09 else 0.052
+
+    /** The same chair in another size, kept within what is sold for adults. */
+    fun resized(width: Double = this.width, length: Double = this.length): Chair {
+        val l = length.coerceIn(LENGTHS)
+        return copy(width = width.coerceIn(WIDTHS), length = l, rearOverhang = rearOverhang * l / this.length)
+    }
 
     companion object {
+        val WIDTHS = 0.45..0.90
+        val LENGTHS = 0.80..1.40
+
         /** Height of the knees of a seated adult: 27 inches, the knee clearance under a table. */
         const val KNEE_HEIGHT = 0.685
 

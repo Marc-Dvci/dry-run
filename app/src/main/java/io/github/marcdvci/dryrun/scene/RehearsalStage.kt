@@ -103,6 +103,11 @@ fun RehearsalStage() {
         rehearsal.onRoll = scene::roll
     }
     LaunchedEffect(Unit) { rehearsal.pose.collect { scene.place(it) } }
+    LaunchedEffect(state.bed != null) {
+        if (state.bed == null) return@LaunchedEffect
+        scene.bringBed()
+        scene.update(rehearsal.state.value)
+    }
 
     // How long the engine took, for the log.
     LaunchedEffect(state.working) {
@@ -120,11 +125,15 @@ fun RehearsalStage() {
         if ((touching - touched).isNotEmpty()) scene.knock()
         touched = touching
     }
+    // How far the drive pad on the tray is pushed: ahead, and to the right, from -1 to 1.
+    val pad = remember { mutableStateOf(Vec2.ZERO) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            scene.tick((now - last) / 1e9)
+            val seconds = (now - last) / 1e9
+            scene.tick(seconds)
+            if (pad.value != Vec2.ZERO) rehearsal.drive(pad.value, seconds)
             last = now
         }
     }
@@ -147,6 +156,22 @@ fun RehearsalStage() {
         rehearsal.arrive()
     }
 
+    /** Each wheel listens for a hand of its own, so two hands can push both at once. */
+    fun Modifier.rim(rim: Rim) =
+        pointerInput(rim) {
+            detectSpatialDragGesture(
+                context = context,
+                targetedToEntity = TargetEntity.any { scene.rim(it) == rim },
+                onDragEnd = { rehearsal.release() },
+                onDragCancel = { rehearsal.release() },
+                onDrag = { e ->
+                    val space = content ?: return@detectSpatialDragGesture
+                    val rolled = scene.ahead(space.metres(Vector3(0f, 0f, 0f)), space.metres(Vector3(e.dragAmount.x, e.dragAmount.y, e.dragAmount.z)))
+                    if (rim == Rim.LEFT) rehearsal.wheel(rolled, 0.0) else rehearsal.wheel(0.0, rolled)
+                },
+            )
+        }
+
     SpatialView(
         modifier =
             Modifier.fillMaxSize().pointerInput(Unit) {
@@ -160,7 +185,7 @@ fun RehearsalStage() {
                         held = null
                     },
                     onDragCancel = {
-                        rehearsal.release()
+                        if (held is Held.Furniture) rehearsal.settle() else rehearsal.release()
                         held = null
                     },
                     onDrag = { e ->
@@ -175,7 +200,7 @@ fun RehearsalStage() {
                         }
                     },
                 )
-            },
+            }.rim(Rim.LEFT).rim(Rim.RIGHT),
         update = { _, _ -> if (state.step == Step.READY) scene.update(state) },
         attachments = {
             // Anchored by its foot, so a longer question grows upward and never covers the model.
@@ -185,7 +210,7 @@ fun RehearsalStage() {
             }
             AttachmentPanel(id = TRAY, size = traySize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
                 val now by rehearsal.state.collectAsState()
-                PicoTheme { Tray(now, rehearsal) }
+                PicoTheme { Tray(now, rehearsal) { pad.value = it } }
             }
             for (i in 0 until MAX_MARKS) {
                 AttachmentPanel(id = "$LABEL$i", size = labelSize, alignment = AttachmentPanelComponent.Alignment.BOTTOM_CENTER) {
@@ -204,15 +229,13 @@ fun RehearsalStage() {
 private fun SpatialViewContent.metres(pixels: Vector3) =
     convertPosition(pixels, ViewCoordinateSpace.Local, localSpatialCoordinateSpace)
 
-/** What a hand is holding: the chair at either size, or a piece of the miniature. */
+/** What a hand is holding: the chair or the bed at either size, or a piece of the miniature. */
 sealed interface Held {
     val onMiniature: Boolean
 
     data class ChairHeld(override val onMiniature: Boolean) : Held
 
-    data class Furniture(val id: String) : Held {
-        override val onMiniature = true
-    }
+    data class Furniture(val id: String, override val onMiniature: Boolean) : Held
 }
 
 /** Where the hand holds the chair: the front, so that pulling leads it like a trolley. */

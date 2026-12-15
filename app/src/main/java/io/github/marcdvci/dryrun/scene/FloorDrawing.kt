@@ -55,7 +55,7 @@ class FloorDrawing(private val tape: Double, private val lift: Double, private v
     }
 
     private fun furniture(room: Room, state: RehearsalState) {
-        val moved = state.moved.map { it.first }.toSet()
+        val moved = state.moved.map { it.first }.toSet() + setOfNotNull(state.bed?.id)
         val standing = room.obstacles.filter { it.isFurniture() }
         layer("furniture", Palette.tape(Palette.TAPE)) {
             standing.filter { it.id !in moved }.forEach { outline(it.hull.points, tape, lift) }
