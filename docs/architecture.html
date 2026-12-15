@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { width: 880px; background: #fff; font: 500 15px/1.4 "Segoe UI", Inter, system-ui, sans-serif; color: #12323d; padding: 26px 30px 24px }
+  .row { display: grid; align-items: stretch }
+  h2 { font-size: 13px; letter-spacing: .09em; text-transform: uppercase; color: #2b7d93; font-weight: 700; margin-bottom: 10px }
+  .headset { border: 2px solid #12323d; border-radius: 18px; padding: 18px 20px 20px }
+  .flow { display: grid; grid-template-columns: 1fr 26px 1fr 26px 1fr; row-gap: 16px }
+  .box { border-radius: 12px; padding: 12px 14px; background: #eef4f6 }
+  .box b { display: block; font-size: 16.5px; line-height: 1.25; margin-bottom: 3px }
+  .box span { font-size: 14px; color: #3c5963; display: block; line-height: 1.35 }
+  .sdk { background: #12323d; color: #fff } .sdk span { color: #c9dde4 }
+  .code { background: #dff4ee } .code span { color: #24574b }
+  .arrow { display: grid; place-items: center; color: #6d8a94; font-size: 21px }
+  .down { grid-column: 5; text-align: center; color: #6d8a94; font-size: 21px; line-height: 1 }
+  .bridge { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; padding: 10px 24px; font-size: 14px; color: #3c5963 }
+  .bridge b { color: #12323d }
+  .cloud { border: 2px dashed #6d8a94; border-radius: 18px; padding: 18px 20px 20px }
+  .cloud .flow { grid-template-columns: 1fr 26px 1.25fr 26px 1fr }
+  .model { background: #fff0cc } .model span { color: #6b5210 }
+  .legend { display: flex; gap: 26px; font-size: 14px; color: #3c5963; margin-top: 16px }
+  .legend i { display: inline-block; width: 15px; height: 15px; border-radius: 4px; margin-right: 7px; vertical-align: -2px }
+</style>
+<div class="headset">
+  <h2>On the headset</h2>
+  <div class="flow">
+    <div class="box sdk"><b>Scene understanding</b><span>Meshes and planes of the room, with labels</span></div><div class="arrow">→</div>
+    <div class="box code"><b>Floor plan</b><span>Furniture in two layers: what stops the wheels, what stops the arms</span></div><div class="arrow">→</div>
+    <div class="box code"><b>Gap map</b><span>Room left around the chair, every 5 cm and 5 degrees</span></div>
+    <div class="down" style="grid-column: 5">↓</div>
+    <div class="box code" style="grid-column: 1"><b>Smallest change</b><span>Slides furniture until the trip passes and no other gets worse</span></div><div class="arrow">←</div>
+    <div class="box code"><b>Verdict</b><span>Passes, tight or stuck, with the opening in centimetres</span></div><div class="arrow">←</div>
+    <div class="box code"><b>Drive</b><span>The widest way, with only the moves a wheelchair makes</span></div>
+    <div class="box sdk" style="grid-column: 1 / 6"><b>Stage over the real room</b><span>The model of the room, the same chair and bed at full size behind the real furniture, the ride from the seat, sound from the chair</span></div>
+  </div>
+</div>
+<div class="bridge"><div>↓ &nbsp;<b>Sent:</b> the person's words, names of places and furniture</div><div>↑ &nbsp;<b>Back:</b> trips and furniture that stays, as labels</div></div>
+<div class="cloud">
+  <h2>Day planner, Cloudflare Pages</h2>
+  <div class="flow">
+    <div class="box"><b>Labels</b><span>p1: Bed, p2: Toilet, f1: sofa</span></div><div class="arrow">→</div>
+    <div class="box model"><b>Frontier model</b><span>Qwen or DeepSeek on Model Studio. The next one answers when one can't</span></div><div class="arrow">→</div>
+    <div class="box"><b>Check</b><span>Known labels only, each with a quote from the words</span></div>
+  </div>
+</div>
+<div class="legend"><span><i style="background:#12323d"></i>PICO Spatial SDK</span><span><i style="background:#dff4ee;border:1px solid #9fd6c6"></i>Code that measures and decides</span><span><i style="background:#fff0cc;border:1px solid #e8cf8a"></i>Model that chooses among names</span></div>

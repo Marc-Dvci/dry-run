@@ -5,3 +5,5 @@
 *.usdz binary
 *.png binary
 *.ktx binary
+*.gif binary
+*.wav binary
