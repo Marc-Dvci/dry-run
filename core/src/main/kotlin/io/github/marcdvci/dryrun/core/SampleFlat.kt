@@ -40,7 +40,7 @@ object SampleFlat {
             wall(3.4, 0.0, 3.5, 3.7)
             wall(5.4, 0.0, 5.5, 3.7)
             // Towards the hall, with a door to each room.
-            door(0.0, 3.4, at = 2.35, clear = 0.83)
+            door(0.0, 3.4, at = 2.33, clear = 0.90)
             door(3.5, 5.4, at = 4.05, clear = BATHROOM_DOOR)
             door(5.5, WIDTH, at = 5.75, clear = 0.93)
         }

@@ -103,7 +103,7 @@ class DrivePlanner(
     }
 
     private fun price(move: Move, previous: Move?, gap: Double): Double {
-        var c = if (move.way == 0) TURN_PRICE else abs(move.advance) * if (move.way < 0) 1.8 else 1.0
+        var c = if (move.way == 0) TURN_PRICE else abs(move.advance) * if (move.way < 0) BACKWARDS else 1.0
         if (move.way != 0) c += abs(move.turn) * 0.08
         if (previous != null) {
             if (move.way != 0 && previous.way == -move.way) c += 0.6
@@ -242,6 +242,9 @@ class DrivePlanner(
         const val STRIDE = 0.10
         const val PIVOT = 7.5
         const val TURN_PRICE = 0.09
+
+        /** Nobody likes to reverse: a metre backwards costs as much as three ahead. */
+        const val BACKWARDS = 3.0
 
         /** Above 1, the search heads for the goal sooner and accepts a route a little longer than the best. */
         const val GREED = 1.12

@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.marcdvci.dryrun"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.0.0"
         ndk { abiFilters.add("arm64-v8a") }
         androidResources { noCompress += listOf("glb", "ktx", "bundle") }
         // Where "Describe a day" is sent. Without it, the card keeps the usual trips and says the planner is out of reach.

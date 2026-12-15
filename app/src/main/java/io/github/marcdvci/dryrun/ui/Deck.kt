@@ -401,9 +401,9 @@ private fun headline(state: RehearsalState): String {
     val tight = state.results.count { it.verdict == Verdict.TIGHT }
     val of = state.trips.size
     return when {
-        stuck > 0 -> "Stuck on $stuck of $of trips"
-        tight > 0 -> if (tight == 1) "1 trip is tight" else "$tight trips are tight"
-        else -> "Every trip passes"
+        stuck > 0 -> if (of == 1) "This trip gets stuck" else "Stuck on $stuck of $of trips"
+        tight > 0 -> if (of == 1) "This trip is tight" else if (tight == 1) "1 trip is tight" else "$tight trips are tight"
+        else -> if (of == 1) "This trip passes" else "Every trip passes"
     }
 }
 

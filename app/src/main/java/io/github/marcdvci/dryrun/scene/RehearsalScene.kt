@@ -211,8 +211,12 @@ class RehearsalScene {
     /** The wheel of the chair one sits in that [hit] belongs to. */
     fun rim(hit: Entity?): Rim? = if (hit == null || !seat.taken) null else lifeSize?.rim(hit)
 
-    /** How far a hand on a rim has pushed ahead: the chair does not turn under the person, so ahead is always -z. */
-    fun ahead(from: Vector3, to: Vector3): Double = (from.z - to.z).toDouble()
+    /**
+     * How far a hand has pushed a wheel ahead. The chair does not turn under the person, so ahead is always -z. A hand
+     * on the rim goes over its top, and only its way ahead counts. A hand that pinches from afar, or a mouse, also
+     * pushes ahead by going up.
+     */
+    fun ahead(by: Vector3, onTheRim: Boolean): Double = (-by.z + if (onTheRim) 0f else by.y).toDouble()
 
     private fun Entity.within(owner: Entity?): Boolean {
         if (owner == null) return false

@@ -25,6 +25,7 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.content.panelSize
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.platform.containers.closeStage
@@ -166,7 +167,8 @@ fun RehearsalStage() {
                 onDragCancel = { rehearsal.release() },
                 onDrag = { e ->
                     val space = content ?: return@detectSpatialDragGesture
-                    val rolled = scene.ahead(space.metres(Vector3(0f, 0f, 0f)), space.metres(Vector3(e.dragAmount.x, e.dragAmount.y, e.dragAmount.z)))
+                    val by = space.metres(Vector3(e.dragAmount.x, e.dragAmount.y, e.dragAmount.z)) - space.metres(Vector3(0f, 0f, 0f))
+                    val rolled = scene.ahead(by, onTheRim = e.interactionKind == InteractionKind.DirectPinch)
                     if (rim == Rim.LEFT) rehearsal.wheel(rolled, 0.0) else rehearsal.wheel(0.0, rolled)
                 },
             )
