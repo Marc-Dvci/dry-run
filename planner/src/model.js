@@ -25,7 +25,7 @@ export async function ask({ models, key, url = MODEL_STUDIO, fetcher = fetch, ti
             { role: "user", content: question },
           ],
           temperature: 0.2,
-          max_tokens: 400,
+          max_tokens: 700,
           response_format: { type: "json_object" },
           enable_thinking: false,
         }),
