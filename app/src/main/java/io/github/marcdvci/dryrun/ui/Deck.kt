@@ -56,7 +56,6 @@ import io.github.marcdvci.dryrun.R
 import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.text.Words
-import io.github.marcdvci.dryrun.text.landmark
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Room
 import io.github.marcdvci.dryrun.core.Squeeze
@@ -456,9 +455,11 @@ private fun Done(change: Change, room: Room?) {
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Mark(Verdict.CLEAR, 36.dp)
-        Body("Done: " + Words.change(change, room?.let { landmark(it, change) }).replaceFirstChar { it.lowercase() } + ". Added to the moving list.")
+        Body("Done: " + said(change, room).replaceFirstChar { it.lowercase() } + ". Added to the moving list.")
     }
 }
+
+private fun said(change: Change, room: Room?) = if (room == null) Words.change(change, toward = null) else Words.change(change, room)
 
 @Composable
 private fun Finding(result: TripResult, chair: Chair) {
@@ -547,7 +548,7 @@ private fun ColumnScope.Fix(state: RehearsalState, rehearsal: Rehearsal) {
             Actions { Pill("Back", rehearsal::back, primary = false) }
         }
         else -> {
-            Headline(Words.change(advice.change, state.room?.let { landmark(it, advice.change) }), Look.Moved)
+            Headline(said(advice.change, state.room), Look.Moved)
             Marked(advice.after.verdict) {
                 Lead("Then ${advice.trip.name} " + if (advice.after.verdict == Verdict.CLEAR) "passes" else "passes, but only just", Look.of(advice.after.verdict))
                 if (advice.change is Change.Move) Body("No other trip gets worse.")
@@ -573,7 +574,7 @@ private fun ColumnScope.Moves(state: RehearsalState, rehearsal: Rehearsal) {
                 Box(Modifier.size(56.dp).clip(CircleShape).background(Look.Moved), contentAlignment = Alignment.Center) {
                     Text("${n + 1}", color = Look.Ink, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 }
-                Lead(Words.change(change, state.room?.let { landmark(it, change) }))
+                Lead(said(change, state.room))
             }
         }
     }

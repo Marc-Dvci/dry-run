@@ -103,6 +103,18 @@ class WordsTest {
         assertEquals("sofa", neighbour(r, Change.Move(table, east, table.moved(east)))?.name)
         assertEquals("bed", neighbour(r, Change.Move(table, south, table.moved(south)))?.name)
         assertEquals(null, neighbour(r, Change.Move(table, east * -1.0, table.moved(east * -1.0))))
+        assertEquals("Slide the table 30 cm toward the sofa", Words.change(Change.Move(table, east, table.moved(east)), r))
+    }
+
+    @Test
+    fun `a slide with nothing ahead of it is said by what it leaves`() {
+        val table = box("table", Kind.TABLE, 0.0, 0.0)
+        val sofa = box("sofa", Kind.SOFA, 2.0, 0.0)
+        val r = io.github.marcdvci.dryrun.core.Room("test", listOf(Vec2(-5.0, -5.0), Vec2(5.0, -5.0), Vec2(5.0, 5.0), Vec2(-5.0, 5.0)), listOf(table, sofa))
+        val west = Vec2(-0.25, 0.0)
+        assertEquals("Slide the table 25 cm away from the sofa", Words.change(Change.Move(table, west, table.moved(west)), r))
+        assertEquals("Slide the table 25 cm", Words.change(Change.Move(table, west, table.moved(west)), r.copy(obstacles = listOf(table))))
+        assertEquals("Take the sofa away", Words.change(Change.Remove(sofa), r))
     }
 
     private fun box(id: String, kind: Kind, x: Double, z: Double) =

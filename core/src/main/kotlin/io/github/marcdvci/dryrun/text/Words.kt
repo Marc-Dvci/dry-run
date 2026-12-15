@@ -42,6 +42,13 @@ object Words {
             is Change.OtherChair -> "The ${c.chair.name.lowercase()} chair gets through"
         }
 
+    /** The same, told by what stands in [room]: what a slide goes toward or, with nothing ahead, what it goes away from. */
+    fun change(c: Change, room: io.github.marcdvci.dryrun.core.Room): String {
+        val by = landmark(room, c)
+        val behind = if (by == null && c is Change.Move) neighbour(room, c.copy(by = c.by * -1.0)) else null
+        return change(c, by) + (behind?.let { " away from the ${it.name}" } ?: "")
+    }
+
     fun chair(c: Chair) = "${cm(c.width)} cm wide, ${cm(c.length)} cm long"
 
     fun heading(by: Vec2): Int = Math.floorMod(Math.toDegrees(atan2(by.x, -by.z)).roundToInt(), 360)
