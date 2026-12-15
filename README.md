@@ -1,7 +1,7 @@
 # Dry Run
 
 [![CI](https://github.com/Marc-Dvci/dry-run/actions/workflows/ci.yml/badge.svg)](https://github.com/Marc-Dvci/dry-run/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/tests-217-2fc6a4)
+![Tests](https://img.shields.io/badge/tests-265-2fc6a4)
 ![PICO Spatial SDK](https://img.shields.io/badge/PICO%20Spatial%20SDK-6.3.4-12323d)
 [![Licence](https://img.shields.io/badge/licence-Apache%202.0-5aa9ff)](LICENSE)
 
@@ -19,7 +19,7 @@ I wanted the bad news before the delivery van, not after it.
 | Install | [`dry-run-1.0.0.apk`](https://github.com/Marc-Dvci/dry-run/releases/tag/v1.0.0), for PICO OS 6 and the PICO emulator |
 | Contest | PICO Space Program, Android track. Also Best Use of Frontier Models and Best Use of Agentic Workflow |
 | Built with | Kotlin, PICO Spatial SDK 6.3, Claude Code with the PICO CLI, Qwen and DeepSeek models in the planner |
-| In PICO's living room | 69 scanned shapes become a floor plan in 0.6 s, and five trips are driven in 2.1 s (release build, emulator) |
+| In PICO's living room | 69 scanned shapes become a floor plan in 0.5 s, and five trips are driven in 2.1 s (release build, emulator) |
 
 ## Run it
 
@@ -38,9 +38,17 @@ Then **Finish** and choose **A sample flat**, where four of five trips get stuck
 
 ## See it work
 
-| Slide the bed on the model | Ride a trip from the seat | Find the smallest change |
-|---|---|---|
-| ![The small bed is pulled across the model of the room, and the full-size bed moves across the real floor with it](docs/slide-the-bed.gif) | ![A hallway seen from a wheelchair, until the chair stops between a cabinet and the wall](docs/ride.gif) | ![The card proposes to take the cabinet away, and the trip then passes](docs/fix.gif) |
+**Slide the bed on the model.** The full-size bed follows, every trip is driven again, and three of five get stuck.
+
+![In PICO's living room, the small bed is pulled across the model toward the coffee table, the full-size bed moves across the floor with it, and the card turns to Stuck on 3 of 5 trips](docs/slide-the-bed.gif)
+
+**Ride the trip from the seat.** The chair stops where it is stuck: 45 cm between the bed and the coffee table, for a chair that needs 76 cm.
+
+![The living room seen from the seat of the wheelchair, rolling past the sofa until it stops between the hospital bed and the coffee table, where a sign gives the gap](docs/ride.gif)
+
+**Find the smallest change.** The fix is tried at once, and the trip is driven again.
+
+![The card proposes to slide the hospital bed 35 cm away from the coffee table; after Try it, the trip is driven again and passes all the way](docs/fix.gif)
 
 ## The problem
 
@@ -87,7 +95,7 @@ Models choose among names, and code measures. No distance, verdict or fix comes 
 |---|---|
 | Innovation and creativity | One chair at two sizes: what you push on the model happens in the room. A bed the scan did not find, placed where the day still works |
 | Spatial experience design | One question at a time, above a model at waist height. The ride puts you in the seat. [`Deck.kt`](app/src/main/java/io/github/marcdvci/dryrun/ui/Deck.kt), [`Seat.kt`](app/src/main/java/io/github/marcdvci/dryrun/scene/Seat.kt) |
-| Technical implementation | [How Dry Run decides](docs/engine.md), and 217 tests in [CI](https://github.com/Marc-Dvci/dry-run/actions) |
+| Technical implementation | [How Dry Run decides](docs/engine.md), and 265 tests in [CI](https://github.com/Marc-Dvci/dry-run/actions) |
 | Polish and presentation | Models, sounds, textures and icon are made by scripts in [`tools/`](tools). The film shows the app in the emulator |
 | Frontier models | [The day planner](docs/planner.md): what is sent, what is checked, and scores on thirty days |
 | Agentic workflow | [How an AI agent built this with the PICO CLI](docs/agent.md), and [`walk.mjs`](tools/emulator/walk.mjs) |
@@ -115,8 +123,8 @@ Dry Run shows where a chair fits. A therapist still decides which chair a person
 
 | Suite | Tests | Covers | Run it |
 |---|---:|---|---|
-| Engine and state | 163 | COVERAGE_LINES of lines, COVERAGE_BRANCHES of branches | `./gradlew :core:test` |
-| Planner | 54 | 100 % of lines, 97 % of branches | `cd planner && npm test` |
+| Engine and state | 211 | 98.2 % of lines, 81.0 % of branches | `./gradlew :core:test` |
+| Planner | 54 | 100 % of lines, 97.5 % of branches | `cd planner && npm test` |
 | The installed app, on the emulator | 16 steps | Every page of the card, the ride and the bed | `node tools/emulator/walk.mjs --apk dry-run-1.0.0.apk` |
 
 Everything measured in PICO's living room and bedroom comes from the emulator's own scene understanding, live. The sample
@@ -145,4 +153,6 @@ The app asks the planner at the address in `gradle.properties`. To run your own,
 
 ## Licence
 
-[Apache 2.0](LICENSE). The chairs, the bed, the sounds, the textures and the icon are my own and come under the same licence.
+[Apache 2.0](LICENSE). The chairs, the bed, the sounds and the icon are my own and come under the same licence. The floor
+planks, the oak and the woven fabric start from [Poly Haven](https://polyhaven.com) photographs (`laminate_floor_02`,
+`oak_veneer_01`, `rough_linen`, CC0); [`make_textures.py`](tools/textures/make_textures.py) downloads and tints them.

@@ -289,7 +289,7 @@ private fun TripTile(state: RehearsalState, i: Int, rehearsal: Rehearsal, modifi
         Row(Modifier.fillMaxWidth().align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             if (result != null) Mark(result.verdict, 40.dp) else CircularProgressIndicator(Modifier.size(40.dp))
             Column(Modifier.weight(1f)) {
-                Text(trip.name, color = Look.Paper, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(trip.name, color = Look.Paper, fontSize = nameSize(trip.name), fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
                     (result?.let { Look.word(it.verdict) } ?: "Trying…") + (trip.note?.let { " · $it" } ?: ""),
                     color = result?.let { Look.of(it.verdict) } ?: Look.Quiet,
@@ -300,6 +300,9 @@ private fun TripTile(state: RehearsalState, i: Int, rehearsal: Rehearsal, modifi
         }
     }
 }
+
+/** A tile holds 22 characters at full size; a longer name, such as "Hospital bed to High table", gets smaller type instead of losing its end. */
+private fun nameSize(name: String) = if (name.length <= 22) 28.sp else (28f * 22 / name.length).coerceAtLeast(19f).sp
 
 /** What the tape on the floor means. Every verdict has a shape as well as a colour. */
 @Composable

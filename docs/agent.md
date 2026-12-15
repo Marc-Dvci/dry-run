@@ -11,7 +11,7 @@ idea, set the rules, judged the look and decided what to keep. The emulator was 
    `interact perform` presses it. `emulator input drag` pinches and pulls, which is how a piece of furniture is slid.
 4. **Look.** `capture screenshot --spatial` and `capture record` show the room with the app in it. The agent looked at
    the picture, said what was wrong with it, and went back to step 2.
-5. **Keep it.** What was found by hand became a test: 163 for the engine, 54 for the planner, and
+5. **Keep it.** What was found by hand became a test: 211 for the engine, 54 for the planner, and
    [`tools/emulator/walk.mjs`](../tools/emulator/walk.mjs), which walks through the installed app in 16 steps.
 
 ## What the loop found
