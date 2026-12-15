@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 enum class Step {
@@ -263,11 +265,13 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         val trouble = results.sumOf { it.verdict.ordinal * it.verdict.ordinal }
     }
 
-    /** Drives [trips] side by side, one to a core, and tells [each] as the results come in, in the order of the trips. */
+    /** Drives [trips] side by side, a few at a time, and tells [each] as the results come in, in the order of the trips. */
     private suspend fun drive(room: Room, chair: Chair, map: ClearanceMap, trips: List<Trip>, each: (List<TripResult>) -> Unit = {}): List<TripResult> =
         coroutineScope {
+            val run = DryRun(room, chair, map)
+            val lanes = Semaphore(AT_ONCE)
             val results = ArrayList<TripResult>()
-            for (trip in trips.map { async(compute) { DryRun(room, chair, map).run(it) } }) {
+            for (trip in trips.map { async(compute) { lanes.withPermit { run.run(it) } } }) {
                 results.add(trip.await())
                 each(results.toList())
             }
@@ -539,6 +543,9 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
 
 /** Ahead and to the left: the model and the card stand straight ahead, and the full-size chair to the right. */
 private val BESIDE_THE_MODEL = Vec2(-0.57, -0.82)
+
+/** Trips driven at the same time. Each needs about 30 MB in a large living room, and an app has only so much. */
+private const val AT_ONCE = 3
 
 /** The pace of a chair driven from the seat, in metres a second. */
 private const val CRUISE = 0.7

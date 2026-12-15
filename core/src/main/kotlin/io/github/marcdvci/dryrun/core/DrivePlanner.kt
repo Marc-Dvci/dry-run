@@ -37,7 +37,9 @@ class DrivePlanner(
     // Search nodes, kept in plain arrays: a search visits a few hundred thousand of them.
     private var capacity = 1 shl 14
     private var count = 0
-    private var poses = arrayOfNulls<Pose>(capacity)
+    private var xs = DoubleArray(capacity)
+    private var zs = DoubleArray(capacity)
+    private var yaws = DoubleArray(capacity)
     private var costs = FloatArray(capacity)
     private var parents = IntArray(capacity)
     private var cameBy = ByteArray(capacity)
@@ -55,7 +57,7 @@ class DrivePlanner(
         var expanded = 0
         while (heap.size > 0 && expanded < limit) {
             val node = heap.pop()
-            val pose = poses[node]!!
+            val pose = pose(node)
             val cost = costs[node]
             val key = map.nearest(pose)
             if (key < 0 || best[key] <= cost) continue
@@ -79,15 +81,21 @@ class DrivePlanner(
         return null
     }
 
+    private fun pose(node: Int) = Pose(xs[node], zs[node], yaws[node])
+
     private fun add(pose: Pose, cost: Float, parent: Int, move: Int): Int {
         if (count == capacity) {
             capacity *= 2
-            poses = poses.copyOf(capacity)
+            xs = xs.copyOf(capacity)
+            zs = zs.copyOf(capacity)
+            yaws = yaws.copyOf(capacity)
             costs = costs.copyOf(capacity)
             parents = parents.copyOf(capacity)
             cameBy = cameBy.copyOf(capacity)
         }
-        poses[count] = pose
+        xs[count] = pose.x
+        zs[count] = pose.z
+        yaws[count] = pose.yaw
         costs[count] = cost
         parents[count] = parent
         cameBy[count] = move.toByte()
@@ -161,14 +169,14 @@ class DrivePlanner(
     private fun assemble(end: Int): Drive {
         val chain = generateSequence(end) { parents[it].takeIf { p -> p >= 0 } }.toList().reversed()
         val out = ArrayList<Pose>()
-        out.add(poses[chain.first()]!!)
+        out.add(pose(chain.first()))
         var length = 0.0
         var turned = 0.0
         var changes = 0
         var lastWay = 0
         for (i in 1 until chain.size) {
             val move = moves[cameBy[chain[i]].toInt()]
-            val from = poses[chain[i - 1]]!!
+            val from = pose(chain[i - 1])
             for (k in 1..SUBSTEPS) out.add(advance(from, move, k.toDouble() / SUBSTEPS))
             length += abs(move.advance)
             if (move.way == 0) turned += abs(move.turn)

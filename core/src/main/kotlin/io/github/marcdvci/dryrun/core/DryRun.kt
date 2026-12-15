@@ -57,7 +57,7 @@ data class Reach(val map: ClearanceMap, val cells: ByteArray, val share: Double,
     }
 }
 
-/** Sends a chair through a room, trip by trip. */
+/** Sends a chair through a room, trip by trip. Several trips may be driven at the same time. */
 class DryRun(val room: Room, val chair: Chair, val map: ClearanceMap = ClearanceMap.build(room, chair)) {
     private val widest by lazy { WidestRoute(map) }
 
