@@ -1,6 +1,7 @@
 package io.github.marcdvci.dryrun.scene
 
 import com.pico.spatial.core.ecs.AnchorEntity
+import com.pico.spatial.core.ecs.DirectionalLightComponent
 import com.pico.spatial.core.ecs.DynamicShadowComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelEntity
@@ -8,6 +9,7 @@ import com.pico.spatial.core.ecs.OpacityControllerComponent
 import com.pico.spatial.core.ecs.anchor.AnchorTarget
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import io.github.marcdvci.dryrun.core.Chair
@@ -44,6 +46,7 @@ class Seat(private val stage: Entity) {
         stage.addChild(head)
         stage.addChild(root)
         root.addChild(home)
+        home.addChild(skylight())
         val sky = ModelEntity(MeshResource.createSphere(SKY), Palette.picture("sky.png", BlendingMode.OPAQUE))
         // The sun stands outside the sky, and would otherwise be shut out.
         sky.components.set(DynamicShadowComponent(castsShadowEnabled = false, receivesShadowEnabled = false))
@@ -76,6 +79,16 @@ class Seat(private val stage: Entity) {
         opacity = 0f
         fade()
     }
+
+    /** What the sky adds where the sun does not reach: from the other side, and without shadows. */
+    private fun skylight() =
+        Entity().also {
+            it.components.set(DirectionalLightComponent(Color4(0.93f, 0.97f, 1f, 1f), SKYLIGHT, castsShadowEnabled = false))
+            it.transform.setEulerAngles(EulerAngles(-38f, 160f, 0f))
+        }
+
+    /** Hangs [sun] over the home instead of over the person. */
+    fun light(sun: Entity) = home.addChild(sun)
 
     fun leave() {
         root.enabled = false
@@ -115,6 +128,9 @@ class Seat(private val stage: Entity) {
 
     private companion object {
         const val SKY = 40f
+
+        /** In lux, about a third of the sun. */
+        const val SKYLIGHT = 700f
         const val FADE = 0.7
 
         /** Standing eyes, until the headset has told where they are. */

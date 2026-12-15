@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -420,7 +422,10 @@ private fun ColumnScope.TripPage(state: RehearsalState, rehearsal: Rehearsal) {
             CircularProgressIndicator(Modifier.size(44.dp))
             Lead("Driving it again")
         }
-        else -> Finding(result, state.chair)
+        else -> {
+            Finding(result, state.chair)
+            result.squeezes.minByOrNull { it.clearance }?.takeIf { it.opening != null }?.let { Gap(it, state.chair) }
+        }
     }
     if (result?.drive != null) {
         Tile("Sit in the chair and ride this trip", rehearsal::sit, Modifier.fillMaxWidth(), accent = Look.Spike.copy(alpha = 0.6f), padding = PaddingValues(horizontal = 28.dp, vertical = 20.dp)) {
@@ -470,6 +475,57 @@ private fun Finding(result: TripResult, chair: Chair) {
         }
     }
 }
+
+/**
+ * The opening and the chair that has to go through it, to one scale: what stands on each side, the chair, and the room
+ * for a hand on each rim. What does not fit lies over the sides, in red.
+ */
+@Composable
+private fun Gap(s: Squeeze, chair: Chair) {
+    val opening = s.opening ?: return
+    val hand = (s.needed - chair.width) / 2
+    val scale = (CARD_WIDTH - 2 * 48) / (s.needed + GAP_SIDES)
+    val side = ((s.needed + GAP_SIDES - opening) / 2 * scale).dp
+    val names = if (s.between.size == 2) s.between.map { it.name } else List(2) { s.between.firstOrNull()?.name ?: "" }
+    val told = "The opening is ${cm(opening)} cm wide. The chair is ${cm(chair.width)} cm, with ${cm(hand)} cm on each side for " + if (chair.kind == Chair.Kind.SELF_PROPELLED) "the hands." else "safety."
+    Box(Modifier.fillMaxWidth().height(96.dp).clearAndSetSemantics { contentDescription = told }) {
+        Row(Modifier.fillMaxWidth()) {
+            for (i in 0..1) {
+                if (i == 1) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${cm(opening)} cm", color = Look.of(s.verdict), fontSize = 24.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Box(Modifier.width(side).height(96.dp).clip(RoundedCornerShape(14.dp)).background(Kit.Line), contentAlignment = Alignment.TopCenter) {
+                    Text(names[i], Modifier.padding(top = 3.dp), color = Look.Quiet, fontSize = 21.sp, lineHeight = 24.sp, maxLines = 1)
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Hand(hand, scale)
+            Box(Modifier.width((chair.width * scale).dp).height(52.dp), contentAlignment = Alignment.Center) {
+                val over = (chair.width - opening) / 2 * scale
+                Canvas(Modifier.size((chair.width * scale).dp, 52.dp)) {
+                    drawRect(Look.Paper)
+                    if (over > 0) for (x in listOf(0f, size.width - over.dp.toPx())) drawRect(Look.Stuck, Offset(x, 0f), androidx.compose.ui.geometry.Size(over.dp.toPx(), size.height))
+                }
+                Text("Chair, ${cm(chair.width)} cm", color = Look.Ink, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            Hand(hand, scale)
+        }
+    }
+}
+
+/** The room for a hand beside the chair. */
+@Composable
+private fun Hand(wide: Double, scale: Double) =
+    Canvas(Modifier.size((wide * scale).dp, 52.dp)) {
+        drawRect(Look.Spike.copy(alpha = 0.35f))
+        drawRect(Look.Spike, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()))))
+    }
+
+/** What is drawn of the things on both sides, in metres. */
+private const val GAP_SIDES = 0.30
 
 @Composable
 private fun ColumnScope.Fix(state: RehearsalState, rehearsal: Rehearsal) {

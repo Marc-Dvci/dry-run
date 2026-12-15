@@ -30,6 +30,27 @@ class SampleFlatTest {
     }
 
     @Test
+    fun `doors, knobs and skirting of a cabinet stay inside its outline`() {
+        val shoes = flat.room["cabinet-2"]!!
+        for (layer in shoes.slabs) {
+            val hull = ConvexPolygon.of(layer.outline)
+            assertEquals(1.00, hull.maxX - hull.minX, 0.001)
+            assertEquals(0.34, hull.maxZ - hull.minZ, 0.001)
+        }
+    }
+
+    @Test
+    fun `pictures and door frames are drawn, and no chair is measured against them`() {
+        assertEquals(listOf("LINTELS", "FRAMES", "PICTURES", "TILES"), flat.trim.map { it.label })
+        assertEquals(RoomBuilder(SampleFlat.scan()).build("Sample flat")!!.room, flat.room)
+    }
+
+    @Test
+    fun `every surface of the flat says what it is made of`() {
+        for (p in flat.pieces.values.flatten() + flat.trim) assertEquals(p.triangles.size / 3, p.finishes!!.size, p.label)
+    }
+
+    @Test
     fun `the bathroom door is the 60 cm it was built with`() {
         val s = trip("Toilet").squeezes.minBy { it.clearance }
         assertEquals(Verdict.STUCK, s.verdict)

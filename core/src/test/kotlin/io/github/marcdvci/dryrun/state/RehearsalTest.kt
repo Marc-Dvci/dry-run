@@ -4,6 +4,7 @@ import io.github.marcdvci.dryrun.core.CareBed
 import io.github.marcdvci.dryrun.core.Chair
 import io.github.marcdvci.dryrun.core.Change
 import io.github.marcdvci.dryrun.core.Kind
+import io.github.marcdvci.dryrun.core.Room
 import io.github.marcdvci.dryrun.core.RoomBuilder
 import io.github.marcdvci.dryrun.core.SampleFlat
 import io.github.marcdvci.dryrun.core.ScannedRoom
@@ -406,6 +407,56 @@ class RehearsalTest {
     }
 
     @Test
+    fun `a room with no wall long enough says so, and only the chair comes`() = rehearse(CUPBOARD) { r ->
+        r.choose(Chair.TRANSIT)
+        r.bringBed()
+        advanceUntilIdle()
+        assertTrue(r.now.noRoomForBed)
+        assertFalse(r.now.placing)
+        assertEquals(null, r.now.bed)
+        assertEquals(Page.BED, r.now.page)
+        r.noBed()
+        assertEquals(Page.TRIPS, r.now.page)
+        assertFalse(r.now.noRoomForBed)
+    }
+
+    @Test
+    fun `the search for a place can be called off`() = rehearse(NO_BED) { r ->
+        r.choose(Chair.TRANSIT)
+        r.bringBed()
+        r.noBed()
+        advanceUntilIdle()
+        assertEquals(null, r.now.bed)
+        assertFalse(r.now.placing)
+        assertEquals(r.now.trips.size, r.now.results.size)
+    }
+
+    @Test
+    fun `looking around counts what was seen, until the room is there`() = rehearse { r ->
+        r.rehearseIn(real = true)
+        r.look()
+        assertEquals(Step.LOOKING, r.now.step)
+        r.saw(mapOf("SOFA" to 1, "DOOR" to 2))
+        assertEquals(2, r.now.found["DOOR"])
+        r.enter(FLAT, real = true)
+        assertEquals(Step.READY, r.now.step)
+        assertTrue(r.now.found.isEmpty())
+        assertTrue(r.now.real)
+    }
+
+    @Test
+    fun `the pad rolls the chair at walking pace and turns it gently`() = rehearse { r ->
+        r.select(r.trip("Bed to Toilet"))
+        r.sit()
+        val from = r.pose.value
+        val back = r.drive(Vec2(0.0, -1.0), 0.1)!!
+        assertEquals(0.07, from.position.distanceTo(back.pose.position), 0.001)
+        val turned = r.drive(Vec2(1.0, 0.0), 0.1)!!
+        val degrees = Math.toDegrees(abs(wrapAngle(turned.pose.yaw - back.pose.yaw)))
+        assertTrue(degrees in 1.0..2.81) { "Turned $degrees degrees in a tenth of a second" }
+    }
+
+    @Test
     fun `the bed can be slid and turned, and stays when everything else is put back`() = rehearse(NO_BED) { r ->
         r.choose(Chair.TRANSIT)
         r.bringBed()
@@ -485,6 +536,7 @@ class RehearsalTest {
     private companion object {
         val FLAT = SampleFlat.build()
         val NO_BED = RoomBuilder(SampleFlat.scan().filterNot { it.label == "BED" }).build("No bed")!!
+        val CUPBOARD = ScannedRoom(Room("Cupboard", listOf(Vec2(0.0, 0.0), Vec2(2.0, 0.0), Vec2(2.0, 2.0), Vec2(0.0, 2.0)), emptyList()), 0.0, emptyMap())
         val GRIP = Vec2(0.0, -0.55)
         val DIRECTIONS = listOf(Vec2(1.0, 0.0), Vec2(-1.0, 0.0), Vec2(0.0, 1.0), Vec2(0.0, -1.0))
     }

@@ -460,16 +460,6 @@ class Rehearsal(private val scope: CoroutineScope, private val compute: Coroutin
         onRoll(Push(pose, rolled, turned, emptyList()))
     }
 
-    fun addTrip(from: Place, to: Place) {
-        mutable.update { it.copy(trips = it.trips + Trip(from, to)) }
-        analyse(select = state.value.trips.size - 1)
-    }
-
-    fun setTrips(trips: List<Trip>) {
-        mutable.update { it.copy(trips = trips) }
-        analyse()
-    }
-
     /** Looks for the smallest change that opens the trip on show, or the first one that fails. */
     fun askForAdvice() {
         val s = state.value

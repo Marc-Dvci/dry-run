@@ -3,20 +3,29 @@ package io.github.marcdvci.dryrun.scene
 import com.pico.spatial.core.ecs.BoundingBox
 import com.pico.spatial.core.ecs.resource.MeshModel
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.math.Vector2
 import com.pico.spatial.core.math.Vector3
 import io.github.marcdvci.dryrun.core.ConvexPolygon
+import io.github.marcdvci.dryrun.core.Finish
 import io.github.marcdvci.dryrun.core.Pose
 import io.github.marcdvci.dryrun.core.Reach
 import io.github.marcdvci.dryrun.core.ScanPiece
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.Vec3
 import io.github.marcdvci.dryrun.core.clip
+import kotlin.math.abs
+import kotlin.math.hypot
 
-/** Collects triangles and turns them into one mesh. Heights are metres over the floor. */
-class MeshSketch {
+/**
+ * Collects triangles and turns them into one mesh. Heights are metres over the floor. With a [span], the metres that one
+ * picture of a material covers, each corner also knows where it lies on that material, and how high it is.
+ */
+class MeshSketch(private val span: Double? = null) {
     private val positions = ArrayList<Vector3>()
     private val normals = ArrayList<Vector3>()
     private val indices = ArrayList<Int>()
+    private val cloth = ArrayList<Vector2>()
+    private val heights = ArrayList<Vector2>()
 
     val isEmpty
         get() = indices.isEmpty()
@@ -24,6 +33,13 @@ class MeshSketch {
     private fun corner(p: Vector3, n: Vector3): Int {
         positions.add(p)
         normals.add(n)
+        if (span != null) {
+            // Laid from above on what is level, hung from the ceiling on what stands.
+            val flat = abs(n.y) > 0.7f
+            val along = if (flat) p.x else (p.z * n.x - p.x * n.z) / hypot(n.x, n.z)
+            cloth.add(Vector2(along / span.toFloat(), (if (flat) p.z else -p.y) / span.toFloat()))
+            heights.add(Vector2(0.5f, (p.y / ROOM_HEIGHT).coerceIn(0.01f, 0.99f)))
+        }
         return positions.size - 1
     }
 
@@ -139,9 +155,10 @@ class MeshSketch {
         }
     }
 
-    /** A scanned object as it is, cut off above [ceiling] so one can look into the model. */
-    fun scan(piece: ScanPiece, floor: Double, ceiling: Double) {
-        piece.forEachTriangle { a, b, c ->
+    /** A scanned object as it is, or only what [finish] covers, cut off above [ceiling] so one can look into the model. */
+    fun scan(piece: ScanPiece, floor: Double, ceiling: Double, finish: Finish? = null) {
+        piece.forEachFinished { a, b, c, f ->
+            if (finish != null && f != finish) return@forEachFinished
             if (a.y <= floor + ceiling && b.y <= floor + ceiling && c.y <= floor + ceiling) {
                 triangle(a.over(floor), b.over(floor), c.over(floor))
             } else {
@@ -187,7 +204,8 @@ class MeshSketch {
 
     fun build(name: String): MeshResource? {
         if (isEmpty) return null
-        return MeshResource.createWithMeshModel(MeshModel(positions, indices, normals), bounds(), name)
+        val model = MeshModel(positions, indices, normals, uv0 = cloth.takeIf { span != null }, uv1 = heights.takeIf { span != null })
+        return MeshResource.createWithMeshModel(model, bounds(), name)
     }
 
     /** The box round everything, which the renderer uses to skip what is out of view. */
@@ -196,6 +214,11 @@ class MeshSketch {
         val high = Vector3(positions.maxOf { it.x }, positions.maxOf { it.y }, positions.maxOf { it.z })
         // Tape is flat, and a box without height counts as empty.
         return BoundingBox(center = (low + high) * 0.5f, halfExtent = (high - low) * 0.5f + Vector3(0f, 0.001f, 0f))
+    }
+
+    companion object {
+        /** The height at which the shading of a wall ends. */
+        const val ROOM_HEIGHT = 2.5f
     }
 }
 

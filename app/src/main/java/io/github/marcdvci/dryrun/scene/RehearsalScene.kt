@@ -52,7 +52,7 @@ class RehearsalScene {
         content.addEntity(stage)
         // A SpatialView has its origin in the middle of its box; the scan is in Stage coordinates.
         stage.transform.setPosition(stage.convertPositionFrom(Vector3(0f, 0f, 0f), null))
-        stage.addChild(sun())
+        stage.addChild(sun)
         stage.addChild(floor)
         floor.addChild(drawing.root)
         stage.addChild(stand)
@@ -126,7 +126,7 @@ class RehearsalScene {
     }
 
     /** Daylight from behind the left shoulder: it gives the model its shadows, on the table and around the seat. */
-    private fun sun() =
+    private val sun =
         Entity().also {
             it.components.set(DirectionalLightComponent(Color4(1f, 0.95f, 0.88f, 1f), SUNLIGHT, castsShadowEnabled = true))
             it.transform.setEulerAngles(EulerAngles(-55f, -35f, 0f))
@@ -146,11 +146,14 @@ class RehearsalScene {
         val chair = lifeSize ?: return
         if (down) {
             seat.take(scan ?: return, chair.root, tray)
+            // It stands still over the home, and the home turns about the person.
+            seat.light(sun)
             chair.offerRims()
         } else {
             seat.leave()
             chair.withdrawRims()
             floor.addChild(chair.root)
+            stage.addChild(sun)
         }
         place(pose)
         stand.enabled = !down

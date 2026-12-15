@@ -13,11 +13,30 @@ data class Vec3(val x: Double, val y: Double, val z: Double) {
         get() = Vec2(x, z)
 }
 
+/** What a surface is made of, for drawing only. No measurement looks at it. */
+enum class Finish {
+    WALL,
+    PAINT,
+    WOOD,
+    CLOTH,
+    LINEN,
+    ACCENT,
+    CERAMIC,
+    TILE,
+    METAL,
+    GLASS,
+    DOOR,
+    CLAY,
+    LEAF,
+    DARK,
+}
+
 /**
  * A piece of the scanned room: a mesh and the label scene understanding gave it ("SOFA", "DOOR", ...).
- * [triangles] holds three indices into [vertices] per triangle.
+ * [triangles] holds three indices into [vertices] per triangle. [finishes] has one entry per triangle where they are
+ * known, as in the sample flat; a headset reports shapes and labels only.
  */
-class ScanPiece(val id: String, val label: String, val vertices: List<Vec3>, val triangles: IntArray) {
+class ScanPiece(val id: String, val label: String, val vertices: List<Vec3>, val triangles: IntArray, val finishes: List<Finish>? = null) {
     val minY = vertices.minOf { it.y }
     val maxY = vertices.maxOf { it.y }
 
@@ -30,9 +49,11 @@ class ScanPiece(val id: String, val label: String, val vertices: List<Vec3>, val
             other.plan.area() < plan.area() &&
             other.vertices.count { plan.signedDistance(it.plan) < 0.03 } > other.vertices.size * 0.6
 
-    inline fun forEachTriangle(visit: (Vec3, Vec3, Vec3) -> Unit) {
+    inline fun forEachTriangle(visit: (Vec3, Vec3, Vec3) -> Unit) = forEachFinished { a, b, c, _ -> visit(a, b, c) }
+
+    inline fun forEachFinished(visit: (Vec3, Vec3, Vec3, Finish?) -> Unit) {
         for (i in 0 until triangles.size / 3) {
-            visit(vertices[triangles[i * 3]], vertices[triangles[i * 3 + 1]], vertices[triangles[i * 3 + 2]])
+            visit(vertices[triangles[i * 3]], vertices[triangles[i * 3 + 1]], vertices[triangles[i * 3 + 2]], finishes?.get(i))
         }
     }
 }
@@ -42,9 +63,15 @@ class ScanPlane(val id: String, val label: String, val outline: List<Vec3>, val 
 
 /**
  * The room a scan turned into, with each obstacle linked to the pieces it was made from, and the [walls] one cannot
- * see through.
+ * see through. [trim] is drawn and never measured: what hangs on a wall or lies flat on the floor.
  */
-data class ScannedRoom(val room: Room, val floorHeight: Double, val pieces: Map<String, List<ScanPiece>>, val walls: List<WallFace> = emptyList())
+data class ScannedRoom(
+    val room: Room,
+    val floorHeight: Double,
+    val pieces: Map<String, List<ScanPiece>>,
+    val walls: List<WallFace> = emptyList(),
+    val trim: List<ScanPiece> = emptyList(),
+)
 
 /**
  * Turns a labelled scan into a [Room]: finds the floor, slices everything into the layer that meets the
@@ -285,7 +312,7 @@ internal class Raster private constructor(private val x0: Double, private val z0
         for (iz in index(poly.minZ, z0)..index(poly.maxZ, z0)) for (ix in ax..bx) {
             if (ix !in 0 until nx || iz !in 0 until nz || on[iz * nx + ix]) continue
             val c = Vec2(x0 + (ix + 0.5) * CELL, z0 + (iz + 0.5) * CELL)
-            if (poly.signedDistance(c) <= CELL * 0.5) on[iz * nx + ix] = true
+            if (poly.signedDistance(c) <= HALF) on[iz * nx + ix] = true
         }
     }
 
@@ -373,6 +400,12 @@ internal class Raster private constructor(private val x0: Double, private val z0
 
     companion object {
         const val CELL = 0.02
+
+        /**
+         * An upright side seen from above is a line. One that runs exactly between two rows of cells belongs to both:
+         * left to rounding it would belong to neither, and the thing would fall out of the plan.
+         */
+        private const val HALF = CELL * 0.5 + 1e-7
         private val SIDES = listOf(1 to 0, 0 to 1, -1 to 0, 0 to -1)
 
         fun around(points: List<Vec2>): Raster? {

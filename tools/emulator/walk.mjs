@@ -117,7 +117,7 @@ async function flat() {
   });
   await step("a trip names the spot that stops it, in centimetres", async () => {
     await press("Door to Bed");
-    await see("between the cabinet and the wall", "65 cm here. This chair needs 76 cm.");
+    await see("between the cabinet and the wall", "65 cm here. This chair needs 76 cm.", "The opening is 65 cm wide. The chair is 66 cm");
   });
   await step("from the seat, the chair halts at that spot", async () => {
     await press("Sit in the chair");

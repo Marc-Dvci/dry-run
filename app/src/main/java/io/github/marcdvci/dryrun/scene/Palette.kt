@@ -2,10 +2,12 @@ package io.github.marcdvci.dryrun.scene
 
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.MaterialCullingMode
+import com.pico.spatial.core.ecs.resource.MaterialTextureParameter
 import com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial
 import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Color4
+import io.github.marcdvci.dryrun.core.Finish
 import io.github.marcdvci.dryrun.core.Verdict
 
 /**
@@ -43,6 +45,67 @@ object Palette {
             setMetallic(0f)
             setCullingMode(MaterialCullingMode.NONE)
         }
+
+    /** A home at life size: what [finish] looks like from the seat of the chair. */
+    fun surface(finish: Finish): PhysicallyBasedMaterial =
+        clay(finish.tint, finish.roughness).apply {
+            finish.picture?.let { setBaseColorTexture(TextureResource.load("textures/$it")) }
+            if (finish == Finish.METAL) setMetallic(0.8f)
+            // Less daylight reaches the foot of a wall than the middle of it. White boards stay white.
+            if (finish != Finish.PAINT) setAmbientOcclusionTextureParameter(MaterialTextureParameter(TextureResource.load("textures/shade.png"), uvIndex = 1))
+        }
+
+    /** The metres one picture of the material covers. */
+    val Finish.span: Double
+        get() =
+            when (picture) {
+                OAK -> 1.83
+                WEAVE -> 0.54
+                else -> 1.0
+            }
+
+    private val Finish.picture: String?
+        get() =
+            when (this) {
+                Finish.WOOD -> OAK
+                Finish.CLOTH, Finish.LINEN, Finish.ACCENT -> WEAVE
+                Finish.TILE -> "tile.png"
+                else -> null
+            }
+
+    private val Finish.tint: String
+        get() =
+            when (this) {
+                Finish.WALL -> "#DCE5E6"
+                Finish.PAINT -> "#F6F7F7"
+                Finish.WOOD, Finish.TILE -> "#FFFFFF"
+                Finish.CLOTH -> "#6F95A3"
+                Finish.LINEN -> "#F1F3F4"
+                Finish.ACCENT -> "#E8703A"
+                Finish.CERAMIC -> "#F7F9FA"
+                Finish.METAL -> "#B9C0C4"
+                Finish.GLASS -> "#CFE8F2"
+                Finish.DOOR -> "#5F97A8"
+                Finish.CLAY -> "#C9744D"
+                Finish.LEAF -> "#4F8A5F"
+                Finish.DARK -> "#2E3538"
+            }
+
+    private val Finish.roughness: Float
+        get() =
+            when (this) {
+                Finish.CERAMIC, Finish.GLASS -> 0.15f
+                Finish.METAL, Finish.TILE -> 0.35f
+                Finish.WOOD -> 0.55f
+                else -> 0.9f
+            }
+
+    /** Planks under the chair, 1.7 m to a picture. */
+    fun planks(): PhysicallyBasedMaterial = clay("#FFFFFF", 0.5f).apply { setBaseColorTexture(TextureResource.load("textures/floor.jpg")) }
+
+    const val PLANKS_SPAN = 1.7
+    private const val OAK = "oak.jpg"
+    private const val WEAVE = "weave.jpg"
 
     /** Fills the depth but not the picture. Whatever is drawn after it and stands behind it does not show. */
     fun hidden(): UnlitMaterial =

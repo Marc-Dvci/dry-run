@@ -51,6 +51,19 @@ class WordsTest {
     }
 
     @Test
+    fun `a bed that is brought in is said by what it stands next to`() {
+        val bed = box("hospital bed", Kind.BED, 0.0, 0.0)
+        val sofa = box("sofa", Kind.SOFA, 1.5, 0.0)
+        val far = box("table", Kind.TABLE, 3.5, 0.0)
+        val wall = box("wall", Kind.WALL, 0.0, 1.0)
+        val home = io.github.marcdvci.dryrun.core.Room("test", listOf(Vec2(-5.0, -5.0), Vec2(5.0, -5.0), Vec2(5.0, 5.0), Vec2(-5.0, 5.0)), listOf(far, sofa, wall, bed))
+        val bring = Change.Bring(bed)
+        assertEquals("Stand the bed by the sofa", Words.change(bring, landmark(home, bring)))
+        assertEquals("Stand the bed where the model shows it", Words.change(bring, landmark(home.copy(obstacles = listOf(bed)), bring)))
+        assertEquals(null, landmark(home, Change.Remove(sofa)))
+    }
+
+    @Test
     fun `a chair is described by its width and length in centimetres`() {
         assertEquals("66 cm wide, 107 cm long", Words.chair(Chair.STANDARD))
     }

@@ -9,9 +9,11 @@ import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
 import io.github.marcdvci.dryrun.core.CareBed
+import io.github.marcdvci.dryrun.core.Finish
 import io.github.marcdvci.dryrun.core.Kind
 import io.github.marcdvci.dryrun.core.Obstacle
 import io.github.marcdvci.dryrun.core.Room
+import io.github.marcdvci.dryrun.core.ScanPiece
 import io.github.marcdvci.dryrun.core.ScannedRoom
 import io.github.marcdvci.dryrun.core.Vec2
 import io.github.marcdvci.dryrun.core.pointInOutline
@@ -26,9 +28,13 @@ import kotlin.math.min
  * sees from the seat of the chair.
  */
 class RoomModel(private val scan: ScannedRoom, private val size: Size) {
-    enum class Size(val walls: Double, val furniture: Double, val tape: Double, val lift: Double) {
-        TABLETOP(walls = 0.42, furniture = 1.20, tape = 0.07, lift = 0.02),
-        LIFE(walls = 2.15, furniture = 2.15, tape = 0.045, lift = 0.006),
+    /**
+     * [thickness] is that of a wall, which the headset knows only as a surface. On the table it is thick enough to be
+     * seen; at life size it stands where it was measured, so a doorway of 60 cm is 60 cm wide.
+     */
+    enum class Size(val walls: Double, val furniture: Double, val thickness: Double, val tape: Double, val lift: Double) {
+        TABLETOP(walls = 0.42, furniture = 1.20, thickness = 0.07, tape = 0.07, lift = 0.02),
+        LIFE(walls = 2.5, furniture = 2.5, thickness = 0.004, tape = 0.045, lift = 0.006),
     }
 
     /** Holds everything in room coordinates; scaled as a whole. */
@@ -46,28 +52,85 @@ class RoomModel(private val scan: ScannedRoom, private val size: Size) {
     init {
         slab()
         for (o in room.obstacles) {
-            val sketch = MeshSketch()
-            if (o.kind == Kind.WALL) {
-                // A scanned wall is only a surface: draw what the engine made of it, low enough to look over.
-                for (s in o.slabs.filter { it.bottom < Size.TABLETOP.walls }) for (p in s.parts) sketch.block(p, size.walls, WALL_THICKNESS)
-            } else {
-                val ceiling = if (o.isFurniture()) size.furniture else size.walls
-                for (p in scan.pieces[o.id].orEmpty()) sketch.scan(p, scan.floorHeight, ceiling)
-            }
-            val mesh = sketch.build(o.id) ?: continue
-            val entity = ModelEntity(mesh, Palette.clay(tint(o)))
+            val entity = (if (size == Size.LIFE) dressed(o) else clay(o)) ?: continue
             entity.setName(o.id)
             if (size == Size.TABLETOP && o.movable && o.isFurniture()) entity.makeSlidable(o)
             furniture[o.id] = entity
             root.addChild(entity)
         }
         faces()
+        if (size == Size.LIFE) dress(scan.trim, Finish.WALL).forEach(root::addChild)
         root.addChild(drawing.root)
         root.transform.setScaleVector(Vector3(scale.toFloat()))
     }
 
+    /** A piece in one colour, as a model maker would cut it. */
+    private fun clay(o: Obstacle): Entity? {
+        val sketch = MeshSketch()
+        if (o.kind == Kind.WALL) sketch.walls(o)
+        else {
+            val ceiling = if (o.isFurniture()) size.furniture else size.walls
+            val pieces = scan.pieces[o.id].orEmpty()
+            for (p in pieces) sketch.scan(p, scan.floorHeight, ceiling)
+            // A tall cabinet is closed where it was cut.
+            if (o.kind == Kind.CABINET && pieces.any { it.maxY - scan.floorHeight > ceiling }) for (s in o.slabs.filter { ceiling > it.bottom && ceiling < it.top }) for (p in s.parts) if (p.points.size > 2) sketch.flat(p.points, ceiling)
+        }
+        return sketch.build(o.id)?.let { ModelEntity(it, Palette.clay(tint(o))) }
+    }
+
+    /** A piece as it looks from the seat: in its own materials where they are known, or else in what such a thing is usually made of. */
+    private fun dressed(o: Obstacle): Entity? {
+        if (o.kind != Kind.WALL) {
+            val parts = dress(scan.pieces[o.id].orEmpty(), o.finish())
+            return if (parts.isEmpty()) null else Entity().also { whole -> parts.forEach(whole::addChild) }
+        }
+        val mesh = MeshSketch(Palette.run { Finish.WALL.span }).apply { walls(o) }.build(o.id) ?: return null
+        val wall = ModelEntity(mesh, Palette.surface(Finish.WALL))
+        // A skirting board along its foot, on both sides.
+        val board = MeshSketch(1.0)
+        for (s in o.slabs.filter { it.bottom < SKIRTING }) for (p in s.parts) board.skirting(p.points)
+        board.build("skirting")?.let { wall.addChild(ModelEntity(it, Palette.surface(Finish.PAINT))) }
+        return wall
+    }
+
+    private fun MeshSketch.skirting(points: List<Vec2>) {
+        val edges = if (points.size < 3) listOf(points.first() to points.last()) else points.indices.map { points[it] to points[(it + 1) % points.size] }
+        // None in the short sides of a doorway.
+        for ((a, b) in edges) if (a.distanceTo(b) > 0.15) slab(a, b, size.thickness + 2 * BOARD, 0.0, SKIRTING)
+    }
+
+    /** A scanned wall is only a surface: draw what the engine made of it, on the table low enough to look over. */
+    private fun MeshSketch.walls(o: Obstacle) {
+        for (s in o.slabs.filter { it.bottom < Size.TABLETOP.walls }) for (p in s.parts) block(p, size.walls, size.thickness)
+    }
+
+    /** One entity for each material that [pieces] are made of. */
+    private fun dress(pieces: List<ScanPiece>, unless: Finish): List<Entity> {
+        val known = pieces.flatMap { it.finishes.orEmpty() }.distinct()
+        return known.ifEmpty { listOf(unless) }.mapNotNull { finish ->
+            val sketch = MeshSketch(Palette.run { finish.span })
+            for (p in pieces) sketch.scan(p, scan.floorHeight, size.walls, finish.takeIf { known.isNotEmpty() })
+            sketch.build(finish.name.lowercase())?.let { ModelEntity(it, Palette.surface(finish)) }
+        }
+    }
+
+    private fun Obstacle.finish() =
+        when (kind) {
+            Kind.BED -> Finish.LINEN
+            Kind.SOFA -> Finish.CLOTH
+            Kind.TABLE, Kind.CHAIR -> Finish.WOOD
+            Kind.CABINET -> if (movable) Finish.WOOD else Finish.PAINT
+            Kind.PLANT -> Finish.LEAF
+            Kind.DOOR -> Finish.DOOR
+            Kind.CURTAIN -> Finish.LINEN
+            Kind.WINDOW -> Finish.GLASS
+            Kind.LAMP, Kind.SCREEN -> Finish.DARK
+            Kind.BATH, Kind.TOILET, Kind.BASIN -> Finish.CERAMIC
+            else -> Finish.PAINT
+        }
+
     private fun slab() {
-        val floor = MeshSketch()
+        val floor = MeshSketch(Palette.PLANKS_SPAN.takeIf { size == Size.LIFE })
         val rim = room.floor
         for (t in io.github.marcdvci.dryrun.core.triangulate(rim)) floor.flat(t.points, 0.0)
         for (i in rim.indices) {
@@ -78,22 +141,27 @@ class RoomModel(private val scan: ScannedRoom, private val size: Size) {
             floor.triangle(at, bt, bb)
             floor.triangle(at, bb, ab)
         }
-        floor.build("floor")?.let { root.addChild(ModelEntity(it, Palette.clay(FLOOR))) }
-        grid()
+        floor.build("floor")?.let { root.addChild(ModelEntity(it, if (size == Size.LIFE) Palette.planks() else Palette.clay(FLOOR))) }
+        // From the seat the planks show the floor moving.
+        if (size == Size.TABLETOP) grid()
     }
 
     /** The walls the headset knows only as planes, with their doorways open. */
     private fun faces() {
-        val walls = MeshSketch()
+        val life = size == Size.LIFE
+        val walls = MeshSketch(1.0.takeIf { life })
+        val board = MeshSketch(1.0)
         for (w in scan.walls) {
             val bottom = maxOf(w.bottom - scan.floorHeight, 0.0)
             val top = minOf(w.top - scan.floorHeight, size.walls)
-            if (top > bottom) walls.slab(w.a, w.b, WALL_THICKNESS, bottom, top)
+            if (top > bottom) walls.slab(w.a, w.b, size.thickness, bottom, top)
+            if (life && bottom < SKIRTING) board.skirting(listOf(w.a, w.b))
         }
-        walls.build("walls")?.let { root.addChild(ModelEntity(it, Palette.clay(WALL))) }
+        walls.build("walls")?.let { root.addChild(ModelEntity(it, if (life) Palette.surface(Finish.WALL) else Palette.clay(WALL))) }
+        board.build("skirting")?.let { root.addChild(ModelEntity(it, Palette.surface(Finish.PAINT))) }
     }
 
-    /** Lines a metre apart, so distances can be read and, from the seat, the floor is seen to move. */
+    /** Lines a metre apart, so distances can be read. */
     private fun grid() {
         val lines = MeshSketch()
         val w = size.tape * 0.22
@@ -175,7 +243,8 @@ class RoomModel(private val scan: ScannedRoom, private val size: Size) {
         private const val TALLEST = 2.6
         private const val WIDEST = 0.95
         private const val DEEPEST = 0.56
-        private const val WALL_THICKNESS = 0.07
+        private const val SKIRTING = 0.08
+        private const val BOARD = 0.012
         private const val THICKNESS = 0.18
         private const val WALL = "#E9EDEF"
         private const val GRID = "#AEB9BE"
