@@ -18,7 +18,7 @@ I wanted the bad news before the delivery van, not after it.
 |---|---|
 | Film | [Dry Run in the PICO emulator, 2 min 34 s](https://youtu.be/WbODIqtj-ZY) |
 | Install | [`dry-run-1.0.0.apk`](https://github.com/Marc-Dvci/dry-run/releases/tag/v1.0.0), for PICO OS 6 and the PICO emulator |
-| Contest | PICO Space Program, Android track. Also Best Use of Frontier Models and Best Use of Agentic Workflow |
+| Contest | PICO Space Program, Native Spatial SDK track (Kotlin). Also Best Use of Frontier Models and Best Use of Agentic Workflow |
 | Built with | Kotlin, PICO Spatial SDK 6.3, Claude Code with the PICO CLI, Qwen and DeepSeek models in the planner |
 | In PICO's living room | 69 scanned shapes become a floor plan in 0.5 s, and five trips are driven in 2.1 s (release build, emulator) |
 
