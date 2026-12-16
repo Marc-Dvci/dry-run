@@ -5,17 +5,18 @@
 ![PICO Spatial SDK](https://img.shields.io/badge/PICO%20Spatial%20SDK-6.3.4-12323d)
 [![Licence](https://img.shields.io/badge/licence-Apache%202.0-5aa9ff)](LICENSE)
 
-![A scanned living room in the PICO emulator: a full-size hospital bed and wheelchair stand in it, and the same two stand on a model of the room in front of the viewer](docs/hero.png)
+[![Dry Run, the film: the app in the PICO emulator, 2 min 34 s. A full-size hospital bed and wheelchair stand in a scanned living room, with a model of the room in front of the viewer](docs/film.png)](https://youtu.be/WbODIqtj-ZY)
 
 **Dry Run measures the room around you and drives a full-size wheelchair through it before the real one arrives, so a family
 sees every place it gets stuck and what to move.**
 
 I wanted the bad news before the delivery van, not after it.
 
-[Run it](#run-it) · [See it work](#see-it-work) · [How it works](#how-it-works) · [How PICO is used](#how-pico-is-used) · [Evidence](#evidence) · [Built with an agent](docs/agent.md)
+[Watch the film (2:34)](https://youtu.be/WbODIqtj-ZY) · [Run it](#run-it) · [See it work](#see-it-work) · [How it works](#how-it-works) · [How PICO is used](#how-pico-is-used) · [Evidence](#evidence) · [Built with an agent](docs/agent.md)
 
 | | |
 |---|---|
+| Film | [Dry Run in the PICO emulator, 2 min 34 s](https://youtu.be/WbODIqtj-ZY) |
 | Install | [`dry-run-1.0.0.apk`](https://github.com/Marc-Dvci/dry-run/releases/tag/v1.0.0), for PICO OS 6 and the PICO emulator |
 | Contest | PICO Space Program, Android track. Also Best Use of Frontier Models and Best Use of Agentic Workflow |
 | Built with | Kotlin, PICO Spatial SDK 6.3, Claude Code with the PICO CLI, Qwen and DeepSeek models in the planner |
@@ -96,7 +97,7 @@ Models choose among names, and code measures. No distance, verdict or fix comes 
 | Innovation and creativity | One chair at two sizes: what you push on the model happens in the room. A bed the scan did not find, placed where the day still works |
 | Spatial experience design | One question at a time, above a model at waist height. The ride puts you in the seat. [`Deck.kt`](app/src/main/java/io/github/marcdvci/dryrun/ui/Deck.kt), [`Seat.kt`](app/src/main/java/io/github/marcdvci/dryrun/scene/Seat.kt) |
 | Technical implementation | [How Dry Run decides](docs/engine.md), and 265 tests in [CI](https://github.com/Marc-Dvci/dry-run/actions) |
-| Polish and presentation | Models, sounds, textures and icon are made by scripts in [`tools/`](tools). The film shows the app in the emulator |
+| Polish and presentation | Models, sounds, textures and icon are made by scripts in [`tools/`](tools). [The film](https://youtu.be/WbODIqtj-ZY) shows the app in the emulator |
 | Frontier models | [The day planner](docs/planner.md): what is sent, what is checked, and scores on thirty days |
 | Agentic workflow | [How an AI agent built this with the PICO CLI](docs/agent.md), and [`walk.mjs`](tools/emulator/walk.mjs) |
 
