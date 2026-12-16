@@ -49,7 +49,7 @@ The instructions were written against [`cases/days.json`](../planner/cases/days.
 ## The service
 
 [`planner/`](../planner) is plain JavaScript with no dependencies, on Cloudflare Pages. It asks the models in the order of
-the table, on Alibaba Cloud Model Studio. When one has no quota left or takes over six seconds, the next one answers.
+the table. When one has no quota left or takes over six seconds, the next one answers.
 It keeps the model key, so the app holds none. It stores no words, and it answers at most 20 questions per address in ten
 minutes and 400 a day.
 
